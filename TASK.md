@@ -1,17 +1,13 @@
 # Wallreel — Task Breakdown
 
-Date: 2026-12-19
+Date: 2026-12-21
 
-## Milestones
-- [x] Scaffold Omarchy C++/Qt Quick project (`wallreel`) and verify starter `bin/test`
-- [x] Create `LibraryManager` (`src/librarymanager.{h,cpp}`) for scanning videos & generating thumbnails
-- [x] Create `YouTubeClient` (`src/youtubeclient.{h,cpp}`) for search, stream preview, and H.264 MP4 caching
-- [x] Implement `Backend` (`src/backend.{h,cpp}`) wiring library, search, try-stream, download, apply, delete
-- [x] Build modular macOS-style QML UI (`Main.qml`, `PreviewStage.qml`, `WallTile.qml`, `HelpPopup.qml`, `VideoPreview.qml`)
-- [x] Update `en.json` / `da.json` translation catalogs and `tests/wallreel_tests.cpp`
-- [x] Run `qmllint`, `bin/test`, `omarchy agent look app` (dark/light/da), and install to `~/.local`
-- [x] Update `README.md` with usage and shortcuts
-
-## Discovered During Work
-- Refreshed `Backend::m_selectedItem` when async thumbnail/duration jobs finish so `PreviewStage` updates immediately on launch.
-- Switched secondary metadata labels from `theme.colors.muted` to `theme.foreground` at 0.65–0.75 opacity for consistent contrast across dark and light themes.
+## Convert to Simple Omarchy Shell Plugin
+- [x] Remove C++/CMake desktop app scaffolding (`src/`, `CMakeLists.txt`, `share/`, `tests/*.cpp`)
+- [x] Create `manifest.json` (`io.github.aniket1995.wallreel`) and bundle `designs/MacOS.qml`
+- [x] Implement `bin/wallreel` CLI (`set`, `apply`, `list`, `status --json`, `clear`, `delete`, `preview`, `install-design`) with strict input/path safety
+- [x] Build `BarWidget.qml` using `BarIconButton`, `KeyboardPanel`, `TextField`, `Button`, `Translations`, and plain-text safety
+- [x] Create `i18n/en.json` and `i18n/da.json` catalogs
+- [x] Add `tests/test_plugin.sh`, update `.github/workflows/test.yml` and `README.md`
+- [x] Run `omarchy plugin validate`, `tests/test_plugin.sh`, and `omarchy agent look plugin`
+- [x] Rename display title to `Live Wallpapers`, auto-resolve/rename YouTube videos from oEmbed/metadata, and add panel + row thumbnail previews

@@ -1,0 +1,320 @@
+#!/bin/bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PLUGIN_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+VIDEOS_DIR="${WALLREEL_VIDEOS_DIR:-$HOME/.config/omarchy/lock-videos}"
+DESIGNS_DIR="${WALLREEL_DESIGNS_DIR:-$HOME/.config/omarchy/lock-designs}"
+PLUGINS_DIR="${WALLREEL_PLUGINS_DIR:-$HOME/.config/omarchy/plugins}"
+CACHE_DIR="${WALLREEL_CACHE_DIR:-$HOME/.cache/wallreel/thumbs}"
+STATE_DIR="${WALLREEL_STATE_DIR:-$HOME/.local/state/omarchy}"
+
+YTDLP_CMD="${WALLREEL_YTDLP:-yt-dlp}"
+FFMPEG_CMD="${WALLREEL_FFMPEG:-ffmpeg}"
+FFPROBE_CMD="${WALLREEL_FFPROBE:-ffprobe}"
+SHELL_CMD="${WALLREEL_SHELL:-omarchy-shell}"
+BG_SET_CMD="${WALLREEL_BG_SET:-omarchy-theme-bg-set}"
+OEMBED_BASE="${WALLREEL_OEMBED_URL:-https://www.youtube.com/oembed}"
+
+source "$SCRIPT_DIR/wallreel-lib.sh"
+
+cmd_set() {
+  local input="${1:-}"
+  [[ -n "$input" ]] || die "usage: wallreel set <youtube-url|local-file>"
+
+  if [[ -f "$input" ]]; then
+    local ext="${input##*.}"
+    ext="${ext,,}"
+    case "$ext" in
+      mp4|webm|mkv|mov) ;;
+      *) die "unsupported video format: .$ext" ;;
+    esac
+    mkdir -p "$VIDEOS_DIR"
+    local dest="$VIDEOS_DIR/$(basename "$input")"
+    [[ "$(realpath "$input")" != "$(realpath -m "$dest")" ]] && cp -f -- "$input" "$dest"
+    apply_video_path "$dest"
+    return 0
+  fi
+
+  local url
+  url=$(normalize_youtube_url "$input") || die "enter a valid https://youtube.com or https://youtu.be URL"
+  require_cmd jq
+  require_cmd "$YTDLP_CMD"
+  require_cmd "$FFMPEG_CMD"
+  require_cmd "$FFPROBE_CMD"
+  mkdir -p "$VIDEOS_DIR" "$CACHE_DIR"
+
+  local vid title="" existing=""
+  vid=$(extract_id_from_url "$url")
+  if [[ -n "$vid" ]]; then
+    existing=$(find_existing_by_id "$vid" || true)
+    if [[ -n "$existing" ]]; then
+      echo "PROGRESS 100 cached"
+      apply_video_path "$existing"
+      return 0
+    fi
+  fi
+
+  echo "PROGRESS 5 fetching_info"
+  local meta
+  meta=$("$YTDLP_CMD" --no-playlist --skip-download --socket-timeout 15 --print '%(id)s' --print '%(title).120s' -- "$url" 2>/dev/null || true)
+  if [[ -n "$meta" ]]; then
+    local parsed_id parsed_title
+    parsed_id=$(sanitize_id "$(printf '%s\n' "$meta" | sed -n '1p')")
+    parsed_title=$(clean_title_str "$(printf '%s\n' "$meta" | sed -n '2p')")
+    [[ -n "$parsed_id" ]] && vid="$parsed_id"
+    [[ -n "$parsed_title" ]] && title="$parsed_title"
+  fi
+  [[ -n "$vid" ]] || die "could not determine YouTube video ID"
+
+  existing=$(find_existing_by_id "$vid" || true)
+  if [[ -n "$existing" ]]; then
+    remember_title "$vid" "$title"
+    echo "PROGRESS 100 cached"
+    apply_video_path "$existing"
+    return 0
+  fi
+
+  local slug out_file
+  slug=$(slugify "$title")
+  out_file="$VIDEOS_DIR/${slug:+${slug}--}yt-${vid}.mp4"
+
+  local tmp_dir
+  tmp_dir=$(mktemp -d)
+  trap 'rm -rf "$tmp_dir"' RETURN
+
+  echo "PROGRESS 10 downloading"
+  local last_line="" last_pct=-1
+  while IFS= read -r line; do
+    [[ -n "$line" ]] && last_line="$line"
+    if [[ "$line" =~ \[download\][[:space:]]+([0-9]+)(\.[0-9]+)?% ]]; then
+      local pct=$(( ${BASH_REMATCH[1]} * 80 / 100 + 10 ))
+      if (( pct != last_pct )); then
+        last_pct=$pct
+        echo "PROGRESS $pct downloading"
+      fi
+    fi
+  done < <("$YTDLP_CMD" --no-playlist --newline --socket-timeout 20 \
+    -f "bv*[height<=2160]/b[height<=2160]/bv*/b" \
+    -S "res:2160,fps,vbr" \
+    -o "$tmp_dir/raw.%(ext)s" -- "$url" 2>&1 || printf 'YTDLP_EXIT_ERR\n')
+
+  [[ "$last_line" == "YTDLP_EXIT_ERR" ]] && die "download failed"
+  local raw_file=""
+  for f in "$tmp_dir"/raw.*; do
+    [[ -f "$f" ]] && { raw_file="$f"; break; }
+  done
+  [[ -n "$raw_file" ]] || die "download failed${last_line:+: $last_line}"
+
+  echo "PROGRESS 92 optimizing"
+  local codec
+  codec=$("$FFPROBE_CMD" -v error -select_streams v:0 -show_entries stream=codec_name -of default=nw=1:nk=1 "$raw_file" 2>/dev/null | head -n 1 || true)
+  if [[ "$codec" == "h264" || "$codec" == "hevc" || "$codec" == "vp9" || "$codec" == "av1" ]]; then
+    "$FFMPEG_CMD" -y -loglevel error -i "$raw_file" -c:v copy -an -metadata "title=$title" -movflags +faststart "$tmp_dir/out.mp4"
+  else
+    "$FFMPEG_CMD" -y -loglevel error -i "$raw_file" -c:v libx264 -preset slow -crf 14 -pix_fmt yuv420p -an -metadata "title=$title" -movflags +faststart "$tmp_dir/out.mp4"
+  fi
+  mv -f "$tmp_dir/out.mp4" "$out_file"
+  rm -rf "$tmp_dir"
+  trap - RETURN
+  remember_title "$vid" "$title"
+  ensure_thumbnail "$out_file" "$(basename "${out_file%.*}")" "$vid" >/dev/null || true
+  echo "PROGRESS 100 applying"
+  apply_video_path "$out_file"
+}
+
+cmd_apply() {
+  local path
+  path=$(resolve_local_target "${1:-}") || die "video not found: ${1:-<none>}"
+  apply_video_path "$path"
+}
+
+cmd_rename() {
+  local target="${1:-}" new_name="${2:-}"
+  [[ -n "$target" && -n "$new_name" ]] || die "usage: wallreel rename <file|id> <new-name>"
+  local path active=""
+  path=$(resolve_local_target "$target") || die "video not found: $target"
+  [[ -L "$path" ]] && die "built-in symlink clip cannot be renamed"
+  command -v "$SHELL_CMD" >/dev/null 2>&1 && active=$("$SHELL_CMD" lock video 2>/dev/null || true)
+  local new_path
+  new_path=$(rename_video_file "$path" "$new_name" "$active") || die "could not rename $target"
+  echo "Renamed to: $(basename "$new_path")"
+}
+
+cmd_delete() {
+  local target="${1:-}"
+  [[ -n "$target" && "$target" != */* && "$target" != *".."* ]] || die "invalid video name"
+  local path="$VIDEOS_DIR/$target"
+  if [[ ! -e "$path" && ! -L "$path" ]]; then
+    path=$(find_existing_by_id "$target" || printf '%s' "$VIDEOS_DIR/$target")
+  fi
+  [[ -L "$path" ]] && die "built-in symlink clip cannot be deleted"
+  [[ -f "$path" ]] || die "video not found: $target"
+
+  local active=""
+  command -v "$SHELL_CMD" >/dev/null 2>&1 && active=$("$SHELL_CMD" lock video 2>/dev/null || true)
+  rm -f -- "$path"
+  local base
+  base=$(basename "$path")
+  rm -f -- "$CACHE_DIR/${base%.*}.jpg"
+  [[ "$active" == "$path" ]] && apply_video_path "" >/dev/null 2>&1 || true
+  echo "Deleted: $base"
+}
+
+cmd_status() {
+  local json_mode=0
+  [[ "${1:-}" == "--json" ]] && json_mode=1
+  require_cmd jq
+
+  local active="" design="" lock_explorer="false" macos_installed="false"
+  if command -v "$SHELL_CMD" >/dev/null 2>&1; then
+    local out rc=0
+    out=$("$SHELL_CMD" lock video 2>/dev/null) || rc=$?
+    if [[ $rc -eq 0 && "$out" != *"Function not found"* ]]; then
+      lock_explorer="true"
+      [[ "$out" != "none" ]] && active="$out"
+      design=$("$SHELL_CMD" lock design 2>/dev/null || true)
+    fi
+  fi
+  [[ -d "$PLUGINS_DIR/io.github.sirjul1337.lock-explorer" ]] && lock_explorer="true"
+  [[ -f "$DESIGNS_DIR/MacOS.qml" ]] && macos_installed="true"
+
+  local titles_json="{}"
+  if [[ -f "$CACHE_DIR/titles.json" ]] && jq -e 'type == "object"' "$CACHE_DIR/titles.json" >/dev/null 2>&1; then
+    titles_json=$(cat "$CACHE_DIR/titles.json")
+  fi
+
+  local items_json="[]"
+  if [[ -d "$VIDEOS_DIR" ]]; then
+    local count=0
+    while IFS= read -r f; do
+      [[ -n "$f" ]] || continue
+      count=$(( count + 1 ))
+      (( count > 100 )) && break
+      local name base yt_id="" title="" size_bytes size_text removable="true" is_active="false" thumb_path="" thumb_url=""
+      name=$(basename "$f")
+      base="${name%.*}"
+      [[ -L "$f" ]] && removable="false"
+      yt_id=$(extract_yt_id_from_name "$name")
+
+      if [[ -n "$yt_id" ]]; then
+        title=$(jq -r --arg id "$yt_id" '.[$id] // empty' <<<"$titles_json" | cut -c1-120)
+        if [[ -z "$title" ]] && command -v "$FFPROBE_CMD" >/dev/null 2>&1; then
+          title=$(clean_title_str "$("$FFPROBE_CMD" -v error -show_entries format_tags=title -of default=nw=1:nk=1 "$f" 2>/dev/null | head -n 1 || true)")
+        fi
+        if [[ -z "$title" ]]; then
+          title=$(fetch_oembed_title "$yt_id" || true)
+          if [[ -n "$title" ]]; then
+            remember_title "$yt_id" "$title"
+            titles_json=$(cat "$CACHE_DIR/titles.json" 2>/dev/null || printf '%s' "$titles_json")
+          fi
+        fi
+        if [[ -n "$title" && "$base" == "yt-$yt_id" && "$removable" == "true" ]]; then
+          local renamed
+          renamed=$(rename_video_file "$f" "$title" "$active" || true)
+          if [[ -n "$renamed" && "$renamed" != "$f" ]]; then
+            [[ "$active" == "$f" ]] && active="$renamed"
+            f="$renamed"
+            name=$(basename "$f")
+            base="${name%.*}"
+          fi
+        fi
+        [[ -z "$title" ]] && title="YouTube $yt_id"
+      else
+        title=$(jq -r --arg k "file:$name" '.[$k] // empty' <<<"$titles_json" | cut -c1-120)
+        if [[ -z "$title" ]]; then
+          local stem="${base%%--yt-*}"
+          title=$(printf '%s' "$stem" | tr '_-' '  ' | xargs | cut -c1-120)
+        fi
+      fi
+
+      [[ "$f" == "$active" ]] && is_active="true"
+      thumb_path=$(ensure_thumbnail "$f" "$base" "$yt_id")
+      [[ -n "$thumb_path" ]] && thumb_url="file://${thumb_path}"
+      size_bytes=$(stat -Lc%s "$f" 2>/dev/null || echo 0)
+      size_text=$(format_size "$size_bytes")
+
+      items_json=$(jq -c \
+        --arg id "${yt_id:-$base}" \
+        --arg title "$title" \
+        --arg fileName "$name" \
+        --arg path "$f" \
+        --arg thumbUrl "$thumb_url" \
+        --arg sizeText "$size_text" \
+        --argjson removable "$removable" \
+        --argjson active "$is_active" \
+        '. + [{id:$id, title:$title, fileName:$fileName, path:$path, thumbUrl:$thumbUrl, sizeText:$sizeText, removable:$removable, active:$active}]' \
+        <<<"$items_json")
+    done < <(find "$VIDEOS_DIR" -maxdepth 1 \( -type f -o -type l \) \( -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' -o -iname '*.mov' \) -printf '%T@\t%p\n' 2>/dev/null | sort -rn | cut -f2-)
+  fi
+
+  if (( json_mode )); then
+    jq -cn \
+      --arg activeVideo "$active" \
+      --arg design "$design" \
+      --argjson lockExplorerInstalled "$lock_explorer" \
+      --argjson macosDesignInstalled "$macos_installed" \
+      --argjson videos "$items_json" \
+      '{activeVideo:$activeVideo, design:$design, lockExplorerInstalled:$lockExplorerInstalled, macosDesignInstalled:$macosDesignInstalled, videos:$videos}'
+  else
+    echo "Active video: ${active:-none}"
+    echo "Lock design:  ${design:-unknown}"
+    echo "Videos:"
+    jq -r '.[] | "  " + (if .active then "* " else "  " end) + .title + " (" + .sizeText + ") [" + .fileName + "]"' <<<"$items_json"
+  fi
+}
+
+cmd_preview() {
+  require_cmd "$SHELL_CMD"
+  local target="my-macos"
+  if [[ ! -f "$DESIGNS_DIR/MacOS.qml" ]]; then
+    target=$("$SHELL_CMD" lock design 2>/dev/null || true)
+    [[ -n "$target" ]] || target="classic"
+  fi
+  local out rc=0
+  out=$("$SHELL_CMD" lock previewDesign "$target" 2>&1) || rc=$?
+  if [[ $rc -ne 0 || "$out" == *"unknown-design"* || "$out" == *"Function not found"* ]]; then
+    die "could not preview lock screen ($out)"
+  fi
+}
+
+cmd_install_design() {
+  local src="$PLUGIN_ROOT/designs/MacOS.qml"
+  [[ -f "$src" ]] || die "bundled MacOS.qml not found"
+  mkdir -p "$DESIGNS_DIR"
+  local dst="$DESIGNS_DIR/MacOS.qml"
+  [[ -L "$dst" ]] && die "refusing to overwrite symlink at $dst"
+  cp -f -- "$src" "$dst"
+  echo "Installed macOS lock design to $dst"
+}
+
+usage() {
+  cat <<'USAGE'
+Usage: wallreel <command> [args]
+
+Commands:
+  set <youtube-url|file>   Download (if YouTube) and set as lock-screen video
+  apply <file|id>          Apply an already saved video from lock-videos
+  rename <file|id> <name>  Rename a saved video cleanly
+  list | status [--json]   Show active lock video and saved wallpapers
+  clear                    Clear lock video (use static wallpaper)
+  delete <file|id>         Delete a saved video (protects symlinks)
+  preview                  Preview the lock screen
+  install-design           Install bundled MacOS.qml to ~/.config/omarchy/lock-designs/
+USAGE
+}
+
+case "${1:-help}" in
+  set) shift; cmd_set "${1:-}" ;;
+  apply) shift; cmd_apply "${1:-}" ;;
+  rename) shift; cmd_rename "${1:-}" "${2:-}" ;;
+  list) cmd_status ;;
+  status) shift; cmd_status "${1:-}" ;;
+  clear) apply_video_path "" ;;
+  delete) shift; cmd_delete "${1:-}" ;;
+  preview) cmd_preview ;;
+  install-design) cmd_install_design ;;
+  help|-h|--help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac
