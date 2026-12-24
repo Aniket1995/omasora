@@ -189,8 +189,14 @@ Panel {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: "󰈰"
     active: root.busy
+    iconComponent: Component {
+      SoraIcon {
+        animating: root.opened || root.busy
+        ink: button.foreground
+        accent: Commons.Color.accent
+      }
+    }
     tooltipText: root.activeVideo !== ""
       ? strings.t("tooltip.active").arg(root.safeText(root.activeVideoName()))
       : strings.t("tooltip.idle")
@@ -235,7 +241,7 @@ Panel {
           meta: root.activeVideo !== ""
             ? strings.t("panel.subtitle.active").arg(root.activeVideoName())
             : strings.t("panel.subtitle.static")
-          detail: root.lockDesign === "my-omaglass" ? "Oma-Glass" : root.lockDesign
+          detail: root.lockDesign === "my-omasora" ? "Oma-Sora" : root.lockDesign
         }
 
         // Thumbnail preview card matching wallpaper aspect ratio (16:9 default)

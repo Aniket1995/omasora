@@ -20,7 +20,7 @@ assert_contains() {
 
 echo "[1/6] Checking manifest.json and no symlinks..."
 jq -e '.schemaVersion == 1 and .id == "io.github.aniket1995.wallreel" and .name == "Live Wallpapers" and (.kinds | index("bar-widget") != null) and .entryPoints.barWidget == "BarWidget.qml"' "$ROOT/manifest.json" >/dev/null
-[[ -f "$ROOT/BarWidget.qml" && -x "$ROOT/bin/wallreel" && -f "$ROOT/bin/wallreel-lib.sh" && -f "$ROOT/designs/OmaGlass.qml" ]] || fail "missing required plugin files"
+[[ -f "$ROOT/BarWidget.qml" && -x "$ROOT/bin/wallreel" && -f "$ROOT/bin/wallreel-lib.sh" && -f "$ROOT/designs/OmaSora.qml" ]] || fail "missing required plugin files"
 link=$(find "$ROOT" -name .git -prune -o -type l -print -quit)
 [[ -z "$link" ]] || fail "symlink found inside plugin: $link"
 
@@ -164,7 +164,7 @@ WALLREEL_OFFLINE=0 WALLREEL_OEMBED_URL="file://$TMP/oembed.json" "$ROOT/bin/wall
 "$ROOT/bin/wallreel" delete "norway-fjords-4k--yt-leg99999.mp4" >/dev/null
 
 "$ROOT/bin/wallreel" install-design >/dev/null
-[[ -f "$WALLREEL_DESIGNS_DIR/OmaGlass.qml" ]] || fail "install-design did not copy OmaGlass.qml"
+[[ -f "$WALLREEL_DESIGNS_DIR/OmaSora.qml" ]] || fail "install-design did not copy OmaSora.qml"
 
 "$ROOT/bin/wallreel" clear >/dev/null
 assert_eq "$(cat "$WALLREEL_TEST_SHELL_STATE")" "" "clear should reset lock video"

@@ -232,7 +232,7 @@ cmd_status() {
     fi
   fi
   [[ -d "$PLUGINS_DIR/io.github.sirjul1337.lock-explorer" ]] && lock_explorer="true"
-  [[ -f "$DESIGNS_DIR/OmaGlass.qml" ]] && macos_installed="true"
+  [[ -f "$DESIGNS_DIR/OmaSora.qml" ]] && macos_installed="true"
 
   local titles_json="{}"
   if [[ -f "$CACHE_DIR/titles.json" ]] && jq -e 'type == "object"' "$CACHE_DIR/titles.json" >/dev/null 2>&1; then
@@ -321,8 +321,8 @@ cmd_status() {
 
 cmd_preview() {
   require_cmd "$SHELL_CMD"
-  local target="my-omaglass"
-  if [[ ! -f "$DESIGNS_DIR/OmaGlass.qml" ]]; then
+  local target="my-omasora"
+  if [[ ! -f "$DESIGNS_DIR/OmaSora.qml" ]]; then
     target=$("$SHELL_CMD" lock design 2>/dev/null || true)
     [[ -n "$target" ]] || target="classic"
   fi
@@ -334,13 +334,13 @@ cmd_preview() {
 }
 
 cmd_install_design() {
-  local src="$PLUGIN_ROOT/designs/OmaGlass.qml"
-  [[ -f "$src" ]] || die "bundled OmaGlass.qml not found"
+  local src="$PLUGIN_ROOT/designs/OmaSora.qml"
+  [[ -f "$src" ]] || die "bundled OmaSora.qml not found"
   mkdir -p "$DESIGNS_DIR"
-  local dst="$DESIGNS_DIR/OmaGlass.qml"
+  local dst="$DESIGNS_DIR/OmaSora.qml"
   [[ -L "$dst" ]] && die "refusing to overwrite symlink at $dst"
   cp -f -- "$src" "$dst"
-  echo "Installed Oma-Glass lock design to $dst"
+  echo "Installed Oma-Sora lock design to $dst"
 }
 
 usage() {
@@ -355,7 +355,7 @@ Commands:
   clear                    Clear lock video (use static wallpaper)
   delete <file|id>         Delete a saved video (protects symlinks)
   preview                  Preview the lock screen
-  install-design           Install bundled OmaGlass.qml to ~/.config/omarchy/lock-designs/
+  install-design           Install bundled OmaSora.qml to ~/.config/omarchy/lock-designs/
 USAGE
 }
 

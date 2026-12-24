@@ -13,7 +13,7 @@
   "panel.deleteConfirm": "Confirm",
   "panel.static": "Static Wallpaper",
   "panel.preview": "Lock Preview",
-  "panel.installDesign": "Install Oma-Glass Lock",
+  "panel.installDesign": "Install Oma-Sora Lock",
   "panel.hint.lockExplorer": "Install Lock Screen Explorer (omarchy-shell lock setVideo) to apply lock videos.",
   "status.fetching": "Fetching video info…",
   "status.clipping": "Long video — clipping 90s loop…",
@@ -23,7 +23,7 @@
   "status.applied": "Lock wallpaper updated",
   "status.cleared": "Cleared lock wallpaper",
   "status.deleted": "Deleted wallpaper",
-  "status.designInstalled": "Installed Oma-Glass lock design",
+  "status.designInstalled": "Installed Oma-Sora lock design",
   "status.cancelled": "Cancelled",
   "tooltip.idle": "Live Wallpapers — Paste YouTube link for lock wallpaper",
   "tooltip.active": "Live Wallpapers — %1"
