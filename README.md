@@ -10,9 +10,6 @@ A lightweight **Omarchy Shell plugin** and terminal CLI for setting 4K YouTube o
 - **Terminal CLI:** Run `bin/wallreel` directly from any shell without opening UI.
 - **Optional Frosted-Glass Lock Design:** Includes `designs/MacOS.qml` (`my-macos`), installed only on explicit user action (**Install macOS Lock** button or `bin/wallreel install-design`).
 
-## Optional Frosted-Glass Lock Design
-Includes `designs/MacOS.qml` (`my-macos`), installed only on explicit user action (**Install macOS Lock** button or `bin/wallreel install-design`).
-
 ## macOS Live Wallpaper Gallery
 
 Sample stills from macOS Tahoe & Sonoma live wallpapers tested with Wallreel:
