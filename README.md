@@ -1,8 +1,12 @@
-# Live Wallpapers (Wallreel)
+# Live Lockscreen (Wallreel)
 
-![Live Wallpapers panel preview](preview.png)
+![Live Lockscreen panel preview](preview.png)
 
-A lightweight **Omarchy Shell plugin** and terminal CLI for setting 4K YouTube or local video wallpapers on your Omarchy lock screen, with an optional frosted-glass macOS-style lock design.
+Video wallpapers for your **lock screen** with a matching **static still frame on your desktop** — just like macOS, with zero background video CPU on your desktop.
+
+### How it works
+- **Lock screen:** Smooth looping video (via Lock Screen Explorer / optional `Oma-Sora` design).
+- **Desktop:** Matching full-resolution still frame extracted automatically from the video.
 
 ## Features
 - **Bar Widget + Quick Panel:** Click the bar icon (`󰈰`), paste a YouTube URL, and press `Enter` to download (up to 4K `2160p` lossless stream-copy), extract a full-resolution desktop still frame, and apply it.

@@ -19,7 +19,7 @@ assert_contains() {
 }
 
 echo "[1/6] Checking manifest.json and no symlinks..."
-jq -e '.schemaVersion == 1 and .id == "io.github.aniket1995.wallreel" and .name == "Live Wallpapers" and (.kinds | index("bar-widget") != null) and .entryPoints.barWidget == "BarWidget.qml"' "$ROOT/manifest.json" >/dev/null
+jq -e '.schemaVersion == 1 and .id == "io.github.aniket1995.wallreel" and .name == "Live Lockscreen" and (.kinds | index("bar-widget") != null) and .entryPoints.barWidget == "BarWidget.qml"' "$ROOT/manifest.json" >/dev/null
 [[ -f "$ROOT/BarWidget.qml" && -x "$ROOT/bin/wallreel" && -f "$ROOT/bin/wallreel-lib.sh" && -f "$ROOT/designs/OmaSora.qml" ]] || fail "missing required plugin files"
 link=$(find "$ROOT" -name .git -prune -o -type l -print -quit)
 [[ -z "$link" ]] || fail "symlink found inside plugin: $link"

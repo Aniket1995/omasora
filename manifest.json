@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "id": "io.github.aniket1995.wallreel",
-  "name": "Live Wallpapers",
+  "name": "Live Lockscreen",
   "version": "1.0.0",
   "author": "Aniket1995",
   "license": "MIT",
-  "description": "Paste a YouTube link or pick a saved video wallpaper for your Omarchy lock screen.",
+  "description": "Video wallpapers for your lock screen with a matching static still frame on your desktop. Paste a YouTube link or pick a saved clip.",
   "kinds": [
     "bar-widget"
   ],
@@ -13,8 +13,8 @@
     "barWidget": "BarWidget.qml"
   },
   "barWidget": {
-    "displayName": "Live Wallpapers",
-    "description": "Set YouTube or local video wallpapers for your Omarchy lock screen.",
+    "displayName": "Live Lockscreen",
+    "description": "Looping lock-screen video with a matching static desktop frame.",
     "category": "Appearance",
     "allowMultiple": false,
     "defaultSection": "right"

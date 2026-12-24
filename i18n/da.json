@@ -1,7 +1,7 @@
 {
-  "panel.title": "Live Wallpapers",
-  "panel.subtitle.active": "Aktiv: %1",
-  "panel.subtitle.static": "Statisk baggrund",
+  "panel.title": "Live Lockscreen",
+  "panel.subtitle.active": "Lås: %1",
+  "panel.subtitle.static": "Statisk skrivebord · ingen låsevideo",
   "panel.urlPlaceholder": "Indsæt YouTube-link…",
   "panel.apply": "Anvend",
   "panel.cancel": "Annuller",
@@ -25,6 +25,6 @@
   "status.deleted": "Baggrund slettet",
   "status.designInstalled": "Oma-Sora-låseskærmsdesign installeret",
   "status.cancelled": "Annulleret",
-  "tooltip.idle": "Live Wallpapers — Indsæt YouTube-link til låsebaggrund",
-  "tooltip.active": "Live Wallpapers — %1"
+  "tooltip.idle": "Live Lockscreen — Indsæt YouTube-link til låsevideo + statisk skrivebord",
+  "tooltip.active": "Live Lockscreen — %1"
 }
