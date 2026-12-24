@@ -235,22 +235,26 @@ Panel {
         width: parent.width
         spacing: Style.space(10)
 
-        RowLayout {
-          width: parent.width; spacing: Style.space(10)
-          SoraIcon {
-            id: headerIcon
-            Layout.preferredWidth: Style.space(32); Layout.preferredHeight: Style.space(32)
-            Layout.alignment: Qt.AlignVCenter
-            looping: root.busy; ink: Commons.Color.popups.text; accent: Commons.Color.accent
-            Component.onCompleted: if (root.opened) Qt.callLater(playOnce)
+        PanelHero {
+          id: hero
+          width: parent.width
+          title: strings.t("panel.title")
+          meta: root.activeVideo !== "" ? strings.t("panel.subtitle.active").arg(root.activeVideoName()) : strings.t("panel.subtitle.static")
+          detail: root.lockDesign === "my-omasora" ? "Oma-Sora" : root.lockDesign
+          iconComponent: Component {
+            SoraIcon {
+              id: headerIcon
+              width: Style.space(34); height: Style.space(34)
+              looping: root.busy
+              ink: Commons.Color.popups.text
+              accent: Commons.Color.accent
+              Component.onCompleted: if (root.opened) Qt.callLater(playOnce)
+              Connections {
+                target: root
+                function onOpenedChanged() { if (root.opened) headerIcon.playOnce() }
+              }
+            }
           }
-          PanelHero {
-            Layout.fillWidth: true
-            title: strings.t("panel.title")
-            meta: root.activeVideo !== "" ? strings.t("panel.subtitle.active").arg(root.activeVideoName()) : strings.t("panel.subtitle.static")
-            detail: root.lockDesign === "my-omasora" ? "Oma-Sora" : root.lockDesign
-          }
-          Connections { target: root; function onOpenedChanged() { if (root.opened) headerIcon.playOnce() } }
         }
 
         // Thumbnail preview card matching wallpaper aspect ratio (16:9 default)
@@ -378,84 +382,24 @@ Panel {
           font.pixelSize: Style.font.bodySmall
         }
 
-        Flickable {
-          visible: root.videos.length > 0
+        WallpaperList {
           width: parent.width
-          height: Math.min(Style.space(220), videosCol.implicitHeight)
-          contentWidth: width
-          contentHeight: videosCol.implicitHeight
-          clip: true
-          boundsBehavior: Flickable.StopAtBounds
-          interactive: contentHeight > height
-
-          Column {
-            id: videosCol
-            width: parent.width
-            spacing: Style.space(4)
-
-            Repeater {
-              model: root.videos
-              delegate: RowLayout {
-                required property var modelData
-                width: videosCol.width
-                spacing: Style.space(6)
-
-                Rectangle {
-                  Layout.preferredWidth: Style.space(48)
-                  Layout.preferredHeight: Style.space(27)
-                  radius: Math.min(4, Style.cornerRadius)
-                  color: "#151820"
-                  clip: true
-
-                  Image {
-                    anchors.fill: parent
-                    source: String(modelData.thumbUrl || "")
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    cache: true
-                  }
-                }
-
-                Button {
-                  Layout.fillWidth: true
-                  leftAlign: true
-                  text: root.safeText(modelData.title || modelData.fileName)
-                  selected: modelData.active === true
-                  bordered: modelData.active === true
-                  enabled: !root.busy
-                  onHovered: function(isHovered) {
-                    root.hoveredVideo = isHovered ? modelData : (root.hoveredVideo === modelData ? null : root.hoveredVideo)
-                  }
-                  onClicked: root.runCli(["apply", String(modelData.fileName || "")], "status.applied")
-                }
-
-                Text {
-                  textFormat: Text.PlainText
-                  text: String(modelData.sizeText || "")
-                  color: Commons.Color.popups.text
-                  opacity: 0.6
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.caption
-                }
-
-                Button {
-                  visible: modelData.removable === true
-                  text: root.confirmDeleteFile === modelData.fileName ? strings.t("panel.deleteConfirm") : "×"
-                  bordered: root.confirmDeleteFile === modelData.fileName
-                  enabled: !root.busy
-                  onClicked: {
-                    const fname = String(modelData.fileName || "")
-                    if (root.confirmDeleteFile !== fname) {
-                      root.confirmDeleteFile = fname
-                      confirmResetTimer.restart()
-                    } else {
-                      confirmResetTimer.stop()
-                      root.confirmDeleteFile = ""
-                      root.runCli(["delete", fname], "status.deleted")
-                    }
-                  }
-                }
-              }
+          videos: root.videos
+          busy: root.busy
+          confirmDeleteFile: root.confirmDeleteFile
+          deleteConfirmText: strings.t("panel.deleteConfirm")
+          onHoveredChanged: function(item, isHovered) {
+            root.hoveredVideo = isHovered ? item : (root.hoveredVideo === item ? null : root.hoveredVideo)
+          }
+          onApplyRequested: function(fileName) { root.runCli(["apply", fileName], "status.applied") }
+          onDeleteRequested: function(fname) {
+            if (root.confirmDeleteFile !== fname) {
+              root.confirmDeleteFile = fname
+              confirmResetTimer.restart()
+            } else {
+              confirmResetTimer.stop()
+              root.confirmDeleteFile = ""
+              root.runCli(["delete", fname], "status.deleted")
             }
           }
         }
