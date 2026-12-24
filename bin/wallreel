@@ -70,14 +70,20 @@ cmd_set() {
   fi
 
   echo "PROGRESS 5 fetching_info"
-  local meta
-  meta=$(run_with_timeout "$INFO_TIMEOUT_SEC" "$YTDLP_CMD" --no-playlist --skip-download --socket-timeout 15 --print '%(id)s' --print '%(title).120s' -- "$url" 2>/dev/null | head -c 4096 || true)
+  local meta duration_sec=0 est_bytes=0
+  meta=$(run_with_timeout "$INFO_TIMEOUT_SEC" "$YTDLP_CMD" --no-playlist --skip-download --socket-timeout 15 \
+    --print '%(id)s' --print '%(title).120s' --print '%(duration|0)s' --print '%(filesize_approx|0)s' \
+    -- "$url" 2>/dev/null | head -c 4096 || true)
   if [[ -n "$meta" ]]; then
-    local parsed_id parsed_title
+    local parsed_id parsed_title parsed_dur parsed_size
     parsed_id=$(sanitize_id "$(printf '%s\n' "$meta" | sed -n '1p')")
     parsed_title=$(clean_title_str "$(printf '%s\n' "$meta" | sed -n '2p')")
+    parsed_dur=$(printf '%s\n' "$meta" | sed -n '3p' | tr -cd '0-9')
+    parsed_size=$(printf '%s\n' "$meta" | sed -n '4p' | tr -cd '0-9')
     [[ -n "$parsed_id" ]] && vid="$parsed_id"
     [[ -n "$parsed_title" ]] && title="$parsed_title"
+    [[ -n "$parsed_dur" ]] && duration_sec="$parsed_dur"
+    [[ -n "$parsed_size" ]] && est_bytes="$parsed_size"
   fi
   [[ -n "$vid" ]] || die "could not determine YouTube video ID"
 
@@ -100,24 +106,48 @@ cmd_set() {
   tmp_dir=$(mktemp -d "$VIDEOS_DIR/.wallreel.XXXXXX")
   trap 'rm -rf -- "$tmp_dir"' RETURN
 
-  echo "PROGRESS 10 downloading"
-  local last_line="" last_pct=-1
+  # For very long or huge videos (e.g. 40+ min 4K compilations), grab just a
+  # crisp bounded wallpaper loop so it fits comfortably under disk/time limits.
+  local -a extra_ytdlp_args=()
+  local clip_sec="${WALLREEL_CLIP_SEC:-90}"
+  if (( duration_sec > MAX_DURATION_SEC || est_bytes > MAX_DOWNLOAD_BYTES )); then
+    extra_ytdlp_args+=(--download-sections "*0-${clip_sec}")
+    if (( duration_sec > 0 && est_bytes > 0 )); then
+      local est_clip=$(( est_bytes * clip_sec / duration_sec ))
+      if (( est_clip > MAX_DOWNLOAD_BYTES )); then
+        extra_ytdlp_args+=(-f "bv*[height<=1440]/b[height<=1440]/bv*[height<=1080]/b")
+      fi
+    fi
+    echo "PROGRESS 10 clipping"
+  else
+    extra_ytdlp_args+=(--max-filesize "$MAX_DOWNLOAD_BYTES")
+    echo "PROGRESS 10 downloading"
+  fi
+
+  local last_line="" last_pct=10 rc_dl=0
   while IFS= read -r line; do
     [[ -n "$line" ]] && last_line="$line"
     if [[ "$line" =~ \[download\][[:space:]]+([0-9]+)(\.[0-9]+)?% ]]; then
       local pct=$(( ${BASH_REMATCH[1]} * 80 / 100 + 10 ))
-      if (( pct != last_pct )); then
+      # Clamp strictly monotonic so multi-stream/fragment resets never flicker backwards.
+      if (( pct > last_pct )); then
         last_pct=$pct
         echo "PROGRESS $pct downloading"
       fi
     fi
   done < <(run_with_timeout "$DOWNLOAD_TIMEOUT_SEC" "$YTDLP_CMD" --no-playlist --newline --socket-timeout 20 \
-    --max-filesize "$MAX_DOWNLOAD_BYTES" \
     -f "bv*[height<=2160]/b[height<=2160]/bv*/b" \
     -S "res:2160,fps,vbr" \
-    -o "$tmp_dir/raw.%(ext)s" -- "$url" 2>&1 || printf 'YTDLP_EXIT_ERR\n')
+    "${extra_ytdlp_args[@]}" \
+    -o "$tmp_dir/raw.%(ext)s" -- "$url" 2>&1 || { rc_dl=$?; printf 'YTDLP_EXIT_ERR:%d\n' "$rc_dl"; })
 
-  [[ "$last_line" == "YTDLP_EXIT_ERR" ]] && die "download failed or exceeded time/size limit"
+  if [[ "$last_line" == YTDLP_EXIT_ERR:* ]]; then
+    local code="${last_line#YTDLP_EXIT_ERR:}"
+    if [[ "$code" == "124" ]]; then
+      die "download timed out after ${DOWNLOAD_TIMEOUT_SEC}s"
+    fi
+    die "download failed (exceeded size limit or network error)"
+  fi
   local raw_file=""
   for f in "$tmp_dir"/raw.*; do
     [[ -f "$f" && ! -L "$f" ]] && { raw_file="$f"; break; }

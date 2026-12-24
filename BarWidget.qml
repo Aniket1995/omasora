@@ -23,6 +23,9 @@ Panel {
   property var videos: []
   property var hoveredVideo: null
   property bool busy: false
+  property real progressValue: 0
+  property int progressPct: 0
+  property bool progressIndeterminate: false
   property string statusMessage: ""
   property string errorMessage: ""
   property string confirmDeleteFile: ""
@@ -64,6 +67,9 @@ Panel {
     root.confirmDeleteFile = ""
     root.pendingStatusKey = statusKey || ""
     root.statusMessage = statusKey ? strings.t(statusKey) : ""
+    root.progressValue = 0
+    root.progressPct = 0
+    root.progressIndeterminate = true
     root.busy = true
     workProc.command = [root.cliPath].concat(args)
     workProc.running = true
@@ -124,12 +130,21 @@ Panel {
         const trimmed = String(line || "").trim()
         if (trimmed.indexOf("PROGRESS ") === 0) {
           const parts = trimmed.split(" ")
-          const pct = parts.length > 1 ? parts[1] : ""
+          const pct = parts.length > 1 ? (Number(parts[1]) || 0) : 0
           const stage = parts.length > 2 ? parts[2] : ""
-          if (stage === "fetching_info") root.statusMessage = strings.t("status.fetching")
-          else if (stage === "downloading") root.statusMessage = strings.t("status.downloading").arg(Commons.I18n.formatNumber(Number(pct) || 0))
-          else if (stage === "optimizing") root.statusMessage = strings.t("status.optimizing")
-          else if (stage === "applying" || stage === "cached") root.statusMessage = strings.t("status.applying")
+          if (stage === "fetching_info") { root.progressIndeterminate = true; root.statusMessage = strings.t("status.fetching") }
+          else if (stage === "clipping") { root.progressIndeterminate = true; root.statusMessage = strings.t("status.clipping") }
+          else if (stage === "downloading") {
+            const clamped = Math.max(root.progressPct, Math.min(100, Math.round(pct)))
+            root.progressIndeterminate = false; root.progressPct = clamped; root.progressValue = clamped / 100.0
+            root.statusMessage = strings.t("status.downloading")
+          } else if (stage === "optimizing") {
+            root.progressIndeterminate = false; root.progressPct = Math.max(root.progressPct, 92); root.progressValue = root.progressPct / 100.0
+            root.statusMessage = strings.t("status.optimizing")
+          } else if (stage === "applying" || stage === "cached") {
+            root.progressIndeterminate = false; root.progressPct = 100; root.progressValue = 1.0
+            root.statusMessage = strings.t("status.applying")
+          }
         }
       }
     }
@@ -139,6 +154,9 @@ Panel {
     }
     onExited: function(exitCode) {
       root.busy = false
+      root.progressIndeterminate = false
+      root.progressPct = 0
+      root.progressValue = 0
       if (exitCode !== 0) {
         root.errorMessage = root.safeText(workProc.lastErr || "Command failed").replace(/^wallreel:\s*/, "")
         root.statusMessage = ""
@@ -306,17 +324,14 @@ Panel {
           }
         }
 
-        // Status / error line
-        Text {
-          visible: root.errorMessage !== "" || root.statusMessage !== ""
+        DownloadStatusRow {
           width: parent.width
-          textFormat: Text.PlainText
-          wrapMode: Text.Wrap
-          text: root.errorMessage !== "" ? root.errorMessage : root.statusMessage
-          color: root.errorMessage !== "" ? Commons.Color.urgent : Commons.Color.popups.text
-          opacity: root.errorMessage !== "" ? 1.0 : 0.78
-          font.family: Style.font.family
-          font.pixelSize: Style.font.caption
+          busy: root.busy
+          progressValue: root.progressValue
+          progressPct: root.progressPct
+          progressIndeterminate: root.progressIndeterminate
+          statusMessage: root.statusMessage
+          errorMessage: root.errorMessage
         }
 
         // Lock Explorer prerequisite hint

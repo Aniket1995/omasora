@@ -43,23 +43,35 @@ mkdir -p "$TMP/home/.config/omarchy/lock-videos" "$TMP/home/.config/omarchy/lock
 cat > "$TMP/bin/yt-dlp" <<'EOF'
 #!/bin/bash
 if [[ " $* " == *" --print "* ]]; then
+  if [[ " $* " == *"longvid99"* ]]; then
+    echo "longvid99"
+    echo "Long 4K Anime Compilation"
+    echo "2495"
+    echo "5765470736"
+    exit 0
+  fi
   echo "vid12345"
   echo "<img src=\"x\">Alpine Aerial"
+  echo "120"
+  echo "10000000"
   exit 0
 fi
 if [[ " $* " != *"height<=2160"* ]]; then
   echo "missing 4K height<=2160 selector" >&2
   exit 1
 fi
-if [[ " $* " != *"--max-filesize"* ]]; then
-  echo "missing --max-filesize bound" >&2
-  exit 1
+if [[ " $* " == *"longvid99"* ]]; then
+  [[ " $* " == *"--download-sections *0-90"* ]] || { echo "missing --download-sections for long video" >&2; exit 1; }
+else
+  [[ " $* " == *"--max-filesize"* ]] || { echo "missing --max-filesize bound" >&2; exit 1; }
 fi
 out=""
 for ((i=1; i<=$#; i++)); do
   if [[ "${!i}" == "-o" ]]; then j=$((i+1)); out="${!j}"; fi
 done
 echo "[download]  50.0% of 10.00MiB"
+echo "[download]  10.0% of 1.00MiB"
+echo "[download]  75.0% of 10.00MiB"
 printf 'rawdata' > "${out/%(ext)s/mp4}"
 EOF
 
@@ -126,6 +138,13 @@ echo "[4/6] Testing CLI set, status --json, rename, thumbUrl, clear, delete, ins
 out=$("$ROOT/bin/wallreel" set "https://youtu.be/vid12345")
 expected_file="$WALLREEL_VIDEOS_DIR/img-src-x-alpine-aerial--yt-vid12345.mp4"
 assert_contains "$out" "Applied: $expected_file" "set should save descriptive filename and apply clip"
+if printf '%s\n' "$out" | grep -q "PROGRESS 18 downloading"; then
+  fail "progress jumped backwards on secondary stream reset"
+fi
+long_out=$("$ROOT/bin/wallreel" set "https://youtu.be/longvid99")
+assert_contains "$long_out" "PROGRESS 10 clipping" "long/huge video should auto-clip 90s loop"
+"$ROOT/bin/wallreel" delete "long-4k-anime-compilation--yt-longvid99.mp4" >/dev/null
+"$ROOT/bin/wallreel" apply "$expected_file" >/dev/null
 assert_eq "$(cat "$WALLREEL_TEST_SHELL_STATE")" "$expected_file" "setVideo should receive mp4 path"
 jq -e '.video | endswith("yt-vid12345.mp4")' "$WALLREEL_STATE_DIR/mac-lock-video-pos.json" >/dev/null
 
