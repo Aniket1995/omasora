@@ -19,8 +19,8 @@ assert_contains() {
 }
 
 echo "[1/6] Checking manifest.json and no symlinks..."
-jq -e '.schemaVersion == 1 and .id == "io.github.aniket1995.wallreel" and .name == "Live Lockscreen" and (.kinds | index("bar-widget") != null) and .entryPoints.barWidget == "BarWidget.qml"' "$ROOT/manifest.json" >/dev/null
-[[ -f "$ROOT/BarWidget.qml" && -x "$ROOT/bin/wallreel" && -f "$ROOT/bin/wallreel-lib.sh" && -f "$ROOT/designs/OmaSora.qml" ]] || fail "missing required plugin files"
+jq -e '.schemaVersion == 1 and .id == "io.github.aniket1995.omasora" and .name == "OmaSora" and (.kinds | index("bar-widget") != null) and .entryPoints.barWidget == "BarWidget.qml"' "$ROOT/manifest.json" >/dev/null
+[[ -f "$ROOT/BarWidget.qml" && -x "$ROOT/bin/omasora" && -f "$ROOT/bin/omasora-lib.sh" && -f "$ROOT/designs/OmaSora.qml" ]] || fail "missing required plugin files"
 link=$(find "$ROOT" -name .git -prune -o -type l -print -quit)
 [[ -z "$link" ]] || fail "symlink found inside plugin: $link"
 
@@ -98,12 +98,12 @@ EOF
 
 cat > "$TMP/bin/omarchy-theme-bg-set" <<'EOF'
 #!/bin/bash
-echo "$1" > "${WALLREEL_TEST_BG_LOG:-/dev/null}"
+echo "$1" > "${OMASORA_TEST_BG_LOG:-/dev/null}"
 EOF
 
 cat > "$TMP/bin/omarchy-shell" <<'EOF'
 #!/bin/bash
-state_file="${WALLREEL_TEST_SHELL_STATE}"
+state_file="${OMASORA_TEST_SHELL_STATE}"
 if [[ "$1 $2" == "lock video" ]]; then
   cat "$state_file" 2>/dev/null || echo "none"
 elif [[ "$1 $2" == "lock setVideo" ]]; then
@@ -115,128 +115,128 @@ elif [[ "$1 $2" == "lock setDesign" ]]; then
 elif [[ "$1 $2" == "lock previewDesign" ]]; then
   echo "previewing:${3:-}"
 elif [[ "$1 $2" == "background setInstant" ]]; then
-  printf '%s' "${3:-}" > "${WALLREEL_TEST_BG_LOG:-/dev/null}"
+  printf '%s' "${3:-}" > "${OMASORA_TEST_BG_LOG:-/dev/null}"
 fi
 EOF
 chmod +x "$TMP/bin/"*
 
 export HOME="$TMP/home"
-export WALLREEL_VIDEOS_DIR="$TMP/home/.config/omarchy/lock-videos"
-export WALLREEL_DESIGNS_DIR="$TMP/home/.config/omarchy/lock-designs"
-export WALLREEL_PLUGINS_DIR="$TMP/home/.config/omarchy/plugins"
-export WALLREEL_CACHE_DIR="$TMP/cache"
-export WALLREEL_STATE_DIR="$TMP/state"
-export WALLREEL_YTDLP="$TMP/bin/yt-dlp"
-export WALLREEL_FFMPEG="$TMP/bin/ffmpeg"
-export WALLREEL_FFPROBE="$TMP/bin/ffprobe"
-export WALLREEL_SHELL="$TMP/bin/omarchy-shell"
-export WALLREEL_BG_SET="$TMP/bin/omarchy-theme-bg-set"
-export WALLREEL_TEST_SHELL_STATE="$TMP/shell-video"
-export WALLREEL_TEST_BG_LOG="$TMP/bg-set.log"
-export WALLREEL_OFFLINE="1"
+export OMASORA_VIDEOS_DIR="$TMP/home/.config/omarchy/lock-videos"
+export OMASORA_DESIGNS_DIR="$TMP/home/.config/omarchy/lock-designs"
+export OMASORA_PLUGINS_DIR="$TMP/home/.config/omarchy/plugins"
+export OMASORA_CACHE_DIR="$TMP/cache"
+export OMASORA_STATE_DIR="$TMP/state"
+export OMASORA_YTDLP="$TMP/bin/yt-dlp"
+export OMASORA_FFMPEG="$TMP/bin/ffmpeg"
+export OMASORA_FFPROBE="$TMP/bin/ffprobe"
+export OMASORA_SHELL="$TMP/bin/omarchy-shell"
+export OMASORA_BG_SET="$TMP/bin/omarchy-theme-bg-set"
+export OMASORA_TEST_SHELL_STATE="$TMP/shell-video"
+export OMASORA_TEST_BG_LOG="$TMP/bg-set.log"
+export OMASORA_OFFLINE="1"
 
 echo "[4/6] Testing CLI set, status --json, rename, thumbUrl, clear, delete, install-design..."
-out=$("$ROOT/bin/wallreel" set "https://youtu.be/vid12345")
-expected_file="$WALLREEL_VIDEOS_DIR/img-src-x-alpine-aerial--yt-vid12345.mp4"
+out=$("$ROOT/bin/omasora" set "https://youtu.be/vid12345")
+expected_file="$OMASORA_VIDEOS_DIR/img-src-x-alpine-aerial--yt-vid12345.mp4"
 assert_contains "$out" "Applied: $expected_file" "set should save descriptive filename and apply clip"
 if printf '%s\n' "$out" | grep -q "PROGRESS 18 downloading"; then
   fail "progress jumped backwards on secondary stream reset"
 fi
-long_out=$("$ROOT/bin/wallreel" set "https://youtu.be/longvid99")
+long_out=$("$ROOT/bin/omasora" set "https://youtu.be/longvid99")
 assert_contains "$long_out" "PROGRESS 10 clipping" "long/huge video should auto-clip 90s loop"
-"$ROOT/bin/wallreel" delete "long-4k-anime-compilation--yt-longvid99.mp4" >/dev/null
+"$ROOT/bin/omasora" delete "long-4k-anime-compilation--yt-longvid99.mp4" >/dev/null
 
 # Verify pre-download >300 MB warning (exit 3) + stale temp cleanup on retry.
-mkdir -p "$WALLREEL_VIDEOS_DIR/.wallreel.stale123"
-printf 'partial' > "$WALLREEL_VIDEOS_DIR/.wallreel.stale123/raw.mp4.part"
+mkdir -p "$OMASORA_VIDEOS_DIR/.omasora.stale123"
+printf 'partial' > "$OMASORA_VIDEOS_DIR/.omasora.stale123/raw.mp4.part"
 warn_rc=0
-warn_out=$(WALLREEL_WARN_SIZE_BYTES=1000 "$ROOT/bin/wallreel" set "https://youtu.be/longvid99" 2>&1) || warn_rc=$?
+warn_out=$(OMASORA_WARN_SIZE_BYTES=1000 "$ROOT/bin/omasora" set "https://youtu.be/longvid99" 2>&1) || warn_rc=$?
 assert_eq "$warn_rc" "3" "should exit 3 with CONFIRM_LARGE when clip exceeds warn threshold"
 assert_contains "$warn_out" "CONFIRM_LARGE" "should print CONFIRM_LARGE line"
-[[ ! -e "$WALLREEL_VIDEOS_DIR/.wallreel.stale123" ]] || fail "retry/set must clean stale .wallreel.* temp dirs"
-WALLREEL_WARN_SIZE_BYTES=1000 "$ROOT/bin/wallreel" set "https://youtu.be/longvid99" --confirm-large >/dev/null
-"$ROOT/bin/wallreel" delete "long-4k-anime-compilation--yt-longvid99.mp4" >/dev/null
-"$ROOT/bin/wallreel" apply "$expected_file" >/dev/null
-cap_out=$("$ROOT/bin/wallreel" capture-frame "$expected_file" 12345)
+[[ ! -e "$OMASORA_VIDEOS_DIR/.omasora.stale123" ]] || fail "retry/set must clean stale .omasora.* temp dirs"
+OMASORA_WARN_SIZE_BYTES=1000 "$ROOT/bin/omasora" set "https://youtu.be/longvid99" --confirm-large >/dev/null
+"$ROOT/bin/omasora" delete "long-4k-anime-compilation--yt-longvid99.mp4" >/dev/null
+"$ROOT/bin/omasora" apply "$expected_file" >/dev/null
+cap_out=$("$ROOT/bin/omasora" capture-frame "$expected_file" 12345)
 assert_contains "$cap_out" "Captured frame at 12.345s" "capture-frame should extract exact ms position"
-jq -e '.position == 12345' "$WALLREEL_STATE_DIR/mac-lock-video-pos.json" >/dev/null || fail "capture-frame should persist exact ms position"
+jq -e '.position == 12345' "$OMASORA_STATE_DIR/mac-lock-video-pos.json" >/dev/null || fail "capture-frame should persist exact ms position"
 # Verify smooth-unlock toggle round-trip + status JSON field.
-"$ROOT/bin/wallreel" set-smooth-unlock off >/dev/null
-jq -e '.smoothUnlock == false' <<<"$("$ROOT/bin/wallreel" status --json)" >/dev/null || fail "smoothUnlock should be false after toggle off"
-"$ROOT/bin/wallreel" set-smooth-unlock on >/dev/null
-jq -e '.smoothUnlock == true' <<<"$("$ROOT/bin/wallreel" status --json)" >/dev/null || fail "smoothUnlock should be true after toggle on"
+"$ROOT/bin/omasora" set-smooth-unlock off >/dev/null
+jq -e '.smoothUnlock == false' <<<"$("$ROOT/bin/omasora" status --json)" >/dev/null || fail "smoothUnlock should be false after toggle off"
+"$ROOT/bin/omasora" set-smooth-unlock on >/dev/null
+jq -e '.smoothUnlock == true' <<<"$("$ROOT/bin/omasora" status --json)" >/dev/null || fail "smoothUnlock should be true after toggle on"
 # Verify set-frame accepts valid grabbed frame inside mac-lock-frames.
-mkdir -p "$WALLREEL_STATE_DIR/mac-lock-frames"
-head -c 6144 /dev/zero > "$WALLREEL_STATE_DIR/mac-lock-frames/.grab-test.png"
-"$ROOT/bin/wallreel" set-frame "$WALLREEL_STATE_DIR/mac-lock-frames/.grab-test.png" "$expected_file" 22222 >/dev/null
-jq -e '.position == 22222' "$WALLREEL_STATE_DIR/mac-lock-video-pos.json" >/dev/null || fail "set-frame should persist exact ms position"
-assert_eq "$(cat "$WALLREEL_TEST_SHELL_STATE")" "$expected_file" "setVideo should receive mp4 path"
-jq -e '.video | endswith("yt-vid12345.mp4")' "$WALLREEL_STATE_DIR/mac-lock-video-pos.json" >/dev/null
+mkdir -p "$OMASORA_STATE_DIR/mac-lock-frames"
+head -c 6144 /dev/zero > "$OMASORA_STATE_DIR/mac-lock-frames/.grab-test.png"
+"$ROOT/bin/omasora" set-frame "$OMASORA_STATE_DIR/mac-lock-frames/.grab-test.png" "$expected_file" 22222 >/dev/null
+jq -e '.position == 22222' "$OMASORA_STATE_DIR/mac-lock-video-pos.json" >/dev/null || fail "set-frame should persist exact ms position"
+assert_eq "$(cat "$OMASORA_TEST_SHELL_STATE")" "$expected_file" "setVideo should receive mp4 path"
+jq -e '.video | endswith("yt-vid12345.mp4")' "$OMASORA_STATE_DIR/mac-lock-video-pos.json" >/dev/null
 
-json=$("$ROOT/bin/wallreel" status --json)
+json=$("$ROOT/bin/omasora" status --json)
 jq -e '.videos | length == 1 and .[0].active == true and .[0].id == "vid12345" and (.[0].thumbUrl | startswith("file://"))' <<<"$json" >/dev/null || fail "unexpected status json: $json"
 
-"$ROOT/bin/wallreel" rename "yt-vid12345" "Swiss Alps 4K" >/dev/null
-renamed_file="$WALLREEL_VIDEOS_DIR/swiss-alps-4k--yt-vid12345.mp4"
+"$ROOT/bin/omasora" rename "yt-vid12345" "Swiss Alps 4K" >/dev/null
+renamed_file="$OMASORA_VIDEOS_DIR/swiss-alps-4k--yt-vid12345.mp4"
 [[ -f "$renamed_file" ]] || fail "rename did not move file to $renamed_file"
-assert_eq "$(cat "$WALLREEL_TEST_SHELL_STATE")" "$renamed_file" "rename should update active lock video"
+assert_eq "$(cat "$OMASORA_TEST_SHELL_STATE")" "$renamed_file" "rename should update active lock video"
 
 # Verify legacy yt-<id>.mp4 auto-renames when oEmbed JSON resolves a title.
-printf 'legacy' > "$WALLREEL_VIDEOS_DIR/yt-leg99999.mp4"
+printf 'legacy' > "$OMASORA_VIDEOS_DIR/yt-leg99999.mp4"
 printf '{"title":"Norway Fjords 4K"}\n' > "$TMP/oembed.json"
-WALLREEL_OFFLINE=0 WALLREEL_OEMBED_URL="file://$TMP/oembed.json" "$ROOT/bin/wallreel" status --json >/dev/null
-[[ -f "$WALLREEL_VIDEOS_DIR/norway-fjords-4k--yt-leg99999.mp4" ]] || fail "legacy yt-<id> clip should auto-rename from oEmbed title"
-"$ROOT/bin/wallreel" delete "norway-fjords-4k--yt-leg99999.mp4" >/dev/null
+OMASORA_OFFLINE=0 OMASORA_OEMBED_URL="file://$TMP/oembed.json" "$ROOT/bin/omasora" status --json >/dev/null
+[[ -f "$OMASORA_VIDEOS_DIR/norway-fjords-4k--yt-leg99999.mp4" ]] || fail "legacy yt-<id> clip should auto-rename from oEmbed title"
+"$ROOT/bin/omasora" delete "norway-fjords-4k--yt-leg99999.mp4" >/dev/null
 
-"$ROOT/bin/wallreel" install-design >/dev/null
-[[ -f "$WALLREEL_DESIGNS_DIR/OmaSora.qml" ]] || fail "install-design did not copy OmaSora.qml"
+"$ROOT/bin/omasora" install-design >/dev/null
+[[ -f "$OMASORA_DESIGNS_DIR/OmaSora.qml" ]] || fail "install-design did not copy OmaSora.qml"
 
-"$ROOT/bin/wallreel" clear >/dev/null
-assert_eq "$(cat "$WALLREEL_TEST_SHELL_STATE")" "" "clear should reset lock video"
+"$ROOT/bin/omasora" clear >/dev/null
+assert_eq "$(cat "$OMASORA_TEST_SHELL_STATE")" "" "clear should reset lock video"
 
 echo "[5/6] Testing security boundaries (URL validation, symlink protection, path traversal)..."
-if "$ROOT/bin/wallreel" set "https://evil.example.com/watch?v=12345" 2>/dev/null; then
+if "$ROOT/bin/omasora" set "https://evil.example.com/watch?v=12345" 2>/dev/null; then
   fail "should reject non-YouTube URL"
 fi
-if "$ROOT/bin/wallreel" set "--exec=id" 2>/dev/null; then
+if "$ROOT/bin/omasora" set "--exec=id" 2>/dev/null; then
   fail "should reject option injection"
 fi
-if "$ROOT/bin/wallreel" delete "../escape.mp4" 2>/dev/null; then
+if "$ROOT/bin/omasora" delete "../escape.mp4" 2>/dev/null; then
   fail "should reject path traversal"
 fi
 
 printf 'builtin' > "$TMP/builtin.mp4"
-ln -s "$TMP/builtin.mp4" "$WALLREEL_VIDEOS_DIR/builtin.mp4"
-if "$ROOT/bin/wallreel" delete "builtin.mp4" 2>/dev/null; then
+ln -s "$TMP/builtin.mp4" "$OMASORA_VIDEOS_DIR/builtin.mp4"
+if "$ROOT/bin/omasora" delete "builtin.mp4" 2>/dev/null; then
   fail "should refuse deleting symlink"
 fi
-"$ROOT/bin/wallreel" delete "swiss-alps-4k--yt-vid12345.mp4" >/dev/null
+"$ROOT/bin/omasora" delete "swiss-alps-4k--yt-vid12345.mp4" >/dev/null
 [[ ! -e "$renamed_file" ]] || fail "regular file should be deleted"
 
 # Symlinked state / cache targets must never be overwritten.
 victim="$TMP/victim.txt"
 printf 'keep-me' > "$victim"
-ln -sf "$victim" "$WALLREEL_CACHE_DIR/titles.json"
-CACHE_DIR="$WALLREEL_CACHE_DIR"
-STATE_DIR="$WALLREEL_STATE_DIR"
-source "$ROOT/bin/wallreel-lib.sh"
+ln -sf "$victim" "$OMASORA_CACHE_DIR/titles.json"
+CACHE_DIR="$OMASORA_CACHE_DIR"
+STATE_DIR="$OMASORA_STATE_DIR"
+source "$ROOT/bin/omasora-lib.sh"
 remember_title "abc123" "Should Not Write"
 assert_eq "$(cat "$victim")" "keep-me" "remember_title must refuse symlinked titles.json"
-rm -f "$WALLREEL_CACHE_DIR/titles.json"
+rm -f "$OMASORA_CACHE_DIR/titles.json"
 
-ln -sf "$victim" "$WALLREEL_STATE_DIR/mac-lock-video-pos.json"
+ln -sf "$victim" "$OMASORA_STATE_DIR/mac-lock-video-pos.json"
 printf 'clip' > "$TMP/small.mp4"
-if "$ROOT/bin/wallreel" set "$TMP/small.mp4" 2>/dev/null; then
+if "$ROOT/bin/omasora" set "$TMP/small.mp4" 2>/dev/null; then
   fail "set should refuse symlinked state file"
 fi
 assert_eq "$(cat "$victim")" "keep-me" "apply_video_path must refuse symlinked state file"
-rm -f "$WALLREEL_STATE_DIR/mac-lock-video-pos.json"
+rm -f "$OMASORA_STATE_DIR/mac-lock-video-pos.json"
 
 # Oversized local file must be rejected.
-if WALLREEL_MAX_OUTPUT_BYTES=2 "$ROOT/bin/wallreel" set "$TMP/small.mp4" 2>/dev/null; then
+if OMASORA_MAX_OUTPUT_BYTES=2 "$ROOT/bin/omasora" set "$TMP/small.mp4" 2>/dev/null; then
   fail "should reject oversized video file"
 fi
-rm -f "$WALLREEL_VIDEOS_DIR/small.mp4"
+rm -f "$OMASORA_VIDEOS_DIR/small.mp4"
 
 echo "[6/6] Testing missing Lock Screen Explorer error message..."
 cat > "$TMP/bin/omarchy-shell" <<'EOF'
@@ -245,7 +245,7 @@ echo "Function not found."
 exit 1
 EOF
 chmod +x "$TMP/bin/omarchy-shell"
-err_out=$("$ROOT/bin/wallreel" clear 2>&1 || true)
+err_out=$("$ROOT/bin/omasora" clear 2>&1 || true)
 assert_contains "$err_out" "Lock Screen Explorer" "should report missing Lock Screen Explorer"
 
 echo "ALL PLUGIN TESTS PASSED"

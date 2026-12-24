@@ -2,7 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// Signature minimal sky-frame icon for Wallreel (Oma-Sora).
+// Signature minimal sky-frame icon for OmaSora.
 // Every animated value (sun position, sun size, sky wash, accent color, and
 // both horizon waves) is mathematically periodic on [0, 2π] and anchored at
 // the exact resting icon geometry, so `playOnce()` lands pixel-for-pixel on

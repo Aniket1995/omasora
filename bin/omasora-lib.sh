@@ -1,19 +1,19 @@
 #!/bin/bash
-# Shared helpers for wallreel: sanitization, metadata, thumbnails, and lock-screen apply.
+# Shared helpers for omasora: sanitization, metadata, thumbnails, and lock-screen apply.
 
-MAX_DOWNLOAD_BYTES="${WALLREEL_MAX_DOWNLOAD_BYTES:-524288000}"
-MAX_OUTPUT_BYTES="${WALLREEL_MAX_OUTPUT_BYTES:-524288000}"
-MAX_DURATION_SEC="${WALLREEL_MAX_DURATION_SEC:-300}"
-MAX_THUMB_BYTES="${WALLREEL_MAX_THUMB_BYTES:-2097152}"
-MAX_FRAME_BYTES="${WALLREEL_MAX_FRAME_BYTES:-33554432}"
-INFO_TIMEOUT_SEC="${WALLREEL_INFO_TIMEOUT_SEC:-20}"
-DOWNLOAD_TIMEOUT_SEC="${WALLREEL_DOWNLOAD_TIMEOUT_SEC:-180}"
-FFPROBE_TIMEOUT_SEC="${WALLREEL_FFPROBE_TIMEOUT_SEC:-15}"
-FFMPEG_TIMEOUT_SEC="${WALLREEL_FFMPEG_TIMEOUT_SEC:-180}"
-THUMB_TIMEOUT_SEC="${WALLREEL_THUMB_TIMEOUT_SEC:-15}"
+MAX_DOWNLOAD_BYTES="${OMASORA_MAX_DOWNLOAD_BYTES:-524288000}"
+MAX_OUTPUT_BYTES="${OMASORA_MAX_OUTPUT_BYTES:-524288000}"
+MAX_DURATION_SEC="${OMASORA_MAX_DURATION_SEC:-300}"
+MAX_THUMB_BYTES="${OMASORA_MAX_THUMB_BYTES:-2097152}"
+MAX_FRAME_BYTES="${OMASORA_MAX_FRAME_BYTES:-33554432}"
+INFO_TIMEOUT_SEC="${OMASORA_INFO_TIMEOUT_SEC:-20}"
+DOWNLOAD_TIMEOUT_SEC="${OMASORA_DOWNLOAD_TIMEOUT_SEC:-180}"
+FFPROBE_TIMEOUT_SEC="${OMASORA_FFPROBE_TIMEOUT_SEC:-15}"
+FFMPEG_TIMEOUT_SEC="${OMASORA_FFMPEG_TIMEOUT_SEC:-180}"
+THUMB_TIMEOUT_SEC="${OMASORA_THUMB_TIMEOUT_SEC:-15}"
 
 die() {
-  echo "wallreel: $*" >&2
+  echo "omasora: $*" >&2
   exit 1
 }
 
@@ -112,7 +112,7 @@ write_json_atomic() {
   mkdir -p "$dir"
   [[ ! -L "$dir" && ! -L "$dest" ]] || return 1
   local tmp
-  tmp=$(mktemp "$dir/.wallreel-json.XXXXXX") || return 1
+  tmp=$(mktemp "$dir/.omasora-json.XXXXXX") || return 1
   if printf '%s\n' "$json_payload" > "$tmp" && chmod 0600 "$tmp" && mv -f -- "$tmp" "$dest"; then
     return 0
   fi
@@ -139,7 +139,7 @@ remember_title() {
 
 fetch_oembed_title() {
   local vid="$1"
-  [[ "${WALLREEL_OFFLINE:-0}" != "1" ]] || return 1
+  [[ "${OMASORA_OFFLINE:-0}" != "1" ]] || return 1
   [[ "$vid" =~ ^[A-Za-z0-9_-]{6,32}$ ]] || return 1
   local raw title
   if [[ "$OEMBED_BASE" == file://* ]]; then

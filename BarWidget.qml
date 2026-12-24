@@ -7,14 +7,14 @@ import qs.Ui
 
 Panel {
   id: root
-  moduleName: "io.github.aniket1995.wallreel"
-  ipcTarget: "io.github.aniket1995.wallreel"
+  moduleName: "io.github.aniket1995.omasora"
+  ipcTarget: "io.github.aniket1995.omasora"
   manageIpc: false
 
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  readonly property string cliPath: Qt.resolvedUrl("bin/wallreel").toString().replace(/^file:\/\//, "")
+  readonly property string cliPath: Qt.resolvedUrl("bin/omasora").toString().replace(/^file:\/\//, "")
 
   property string activeVideo: ""
   property string lockDesign: ""
@@ -182,7 +182,7 @@ Panel {
         return
       }
       if (exitCode !== 0) {
-        root.errorMessage = root.safeText(workProc.lastErr || "Command failed").replace(/^wallreel:\s*/, "")
+        root.errorMessage = root.safeText(workProc.lastErr || "Command failed").replace(/^omasora:\s*/, "")
         root.lastFailedArgs = root.currentArgs.length > 0 && root.currentArgs[0] === "set" ? root.currentArgs.slice() : []
         root.statusMessage = ""
       } else {

@@ -1,5 +1,5 @@
 {
-  "panel.title": "Live Lockscreen",
+  "panel.title": "OmaSora",
   "panel.subtitle.active": "Lås: %1",
   "panel.subtitle.static": "Statisk skrivebord · ingen låsevideo",
   "panel.urlPlaceholder": "Indsæt YouTube-link…",
@@ -25,6 +25,6 @@
   "status.deleted": "Baggrund slettet",
   "status.designInstalled": "Oma-Sora-låseskærmsdesign installeret",
   "status.cancelled": "Annulleret",
-  "tooltip.idle": "Live Lockscreen — Indsæt YouTube-link til låsevideo + statisk skrivebord",
-  "tooltip.active": "Live Lockscreen — %1"
+  "tooltip.idle": "OmaSora — Levende låseskærm + statisk skrivebord",
+  "tooltip.active": "OmaSora — %1"
 }

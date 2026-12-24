@@ -1,5 +1,5 @@
 {
-  "panel.title": "Live Lockscreen",
+  "panel.title": "OmaSora",
   "panel.subtitle.active": "Lock: %1",
   "panel.subtitle.static": "Static desktop · no lock video",
   "panel.urlPlaceholder": "Paste YouTube URL…",
@@ -25,6 +25,6 @@
   "status.deleted": "Deleted wallpaper",
   "status.designInstalled": "Installed Oma-Sora lock design",
   "status.cancelled": "Cancelled",
-  "tooltip.idle": "Live Lockscreen — Paste YouTube link for lock video + static desktop",
-  "tooltip.active": "Live Lockscreen — %1"
+  "tooltip.idle": "OmaSora — Live lockscreen + static desktop",
+  "tooltip.active": "OmaSora — %1"
 }

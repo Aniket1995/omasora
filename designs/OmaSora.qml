@@ -28,7 +28,7 @@ DesignBase {
   readonly property bool mapped: visible && Window.window !== null && Window.window.visible
   readonly property bool videoReady: playerLoader.item ? playerLoader.item.ready : false
   readonly property bool videoShowing: playerLoader.item ? playerLoader.item.showing : false
-  readonly property string wallreelCli: Quickshell.env("HOME") + "/.config/omarchy/plugins/io.github.aniket1995.wallreel/bin/wallreel"
+  readonly property string omasoraCli: Quickshell.env("HOME") + "/.config/omarchy/plugins/io.github.aniket1995.omasora/bin/omasora"
   readonly property string grabDir: Quickshell.env("HOME") + "/.local/state/omarchy/mac-lock-frames"
 
   property bool videoFailed: false
@@ -40,7 +40,7 @@ DesignBase {
 
   FileView {
     id: settingsFile
-    path: Quickshell.env("HOME") + "/.local/state/omarchy/wallreel-settings.json"
+    path: Quickshell.env("HOME") + "/.local/state/omarchy/omasora-settings.json"
     watchChanges: true
     onFileChanged: reload()
     onLoaded: {
@@ -74,7 +74,7 @@ DesignBase {
   }
 
   function runFallbackCapture(vpath, posMs) {
-    applyProc.command = [lock.wallreelCli, "capture-frame", vpath, String(posMs)]
+    applyProc.command = [lock.omasoraCli, "capture-frame", vpath, String(posMs)]
     applyProc.running = true
   }
 
@@ -90,7 +90,7 @@ DesignBase {
       if (!lock.unlockInFlight || lock.unlockDoneEmitted) return
       var tmpPath = lock.grabDir + "/.grab-" + Date.now() + ".png"
       if (result && result.saveToFile(tmpPath)) {
-        applyProc.command = [lock.wallreelCli, "set-frame", tmpPath, vpath, String(posMs)]
+        applyProc.command = [lock.omasoraCli, "set-frame", tmpPath, vpath, String(posMs)]
         applyProc.running = true
       } else {
         // Option 3 automatic fallback: fast JPEG ffmpeg extraction.
