@@ -3,9 +3,10 @@ import qs.Commons
 import qs.Commons as Commons
 
 // Signature minimal bar icon for Wallreel (Oma-Sora):
-// Static rounded sky-frame with a rising sun and soft horizon wave when idle;
-// smoothly animates like a live wallpaper whenever the panel is open or busy
-// (stops completely when idle so it uses zero background CPU).
+// Static sky-frame with a calm sun and horizon wave when idle (zero CPU).
+// When opened or downloading, the frame lights up in theme accent, the sun
+// glides along a sky arc, and twin horizon waves scroll continuously across
+// the frame like a tiny live wallpaper.
 Item {
   id: root
 
@@ -21,7 +22,7 @@ Item {
 
   Behavior on activeMix {
     NumberAnimation {
-      duration: Style.duration(220)
+      duration: Style.duration(180)
       easing.type: Easing.OutCubic
     }
   }
@@ -29,11 +30,12 @@ Item {
   NumberAnimation on phase {
     from: 0
     to: Math.PI * 2
-    duration: 2800
+    duration: 1600
     loops: Animation.Infinite
     running: root.animating && Style.duration(100) > 0
   }
 
+  Component.onCompleted: canvas.requestPaint()
   onPhaseChanged: canvas.requestPaint()
   onActiveMixChanged: canvas.requestPaint()
   onInkChanged: canvas.requestPaint()
@@ -45,7 +47,7 @@ Item {
     id: canvas
     anchors.fill: parent
     antialiasing: true
-    renderStrategy: Canvas.Threaded
+    renderStrategy: Canvas.Immediate
 
     function roundedRect(ctx, x, y, w, h, r) {
       ctx.beginPath()
@@ -63,72 +65,76 @@ Item {
 
     onPaint: {
       const ctx = getContext("2d")
-      ctx.reset()
+      ctx.clearRect(0, 0, width, height)
       const s = Math.min(width, height)
       const ox = (width - s) / 2
       const oy = (height - s) / 2
-      const strokeW = Math.max(1.25, s * 0.088)
-      const fw = s * 0.88
-      const fh = s * 0.68
+      const strokeW = Math.max(1.3, s * 0.09)
+      const fw = s * 0.90
+      const fh = s * 0.72
       const fx = ox + (s - fw) / 2
       const fy = oy + (s - fh) / 2
       const rad = s * 0.16
 
-      const frameColor = root.activeMix > 0.35 ? root.accent : root.ink
-      const waveOffset = Math.sin(root.phase) * (s * 0.10) * root.activeMix
-      const sunLift = (1.0 - Math.cos(root.phase)) * 0.5 * (s * 0.08) * root.activeMix
+      const mix = root.activeMix
+      const frameColor = mix > 0.3 ? root.accent : root.ink
 
-      // Clip interior so drifting sky/wave motion stays strictly inside the frame.
       ctx.save()
       roundedRect(ctx, fx, fy, fw, fh, rad)
       ctx.clip()
 
-      // Soft tinted sky wash when active.
-      if (root.activeMix > 0.01) {
-        ctx.fillStyle = Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.16 * root.activeMix)
+      // Subtle accent sky wash when active.
+      if (mix > 0.02) {
+        ctx.fillStyle = Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.18 * mix)
         ctx.fillRect(fx, fy, fw, fh)
       }
 
-      // Drifting sun / moon orb.
-      const sunX = fx + fw * 0.30 + Math.sin(root.phase) * (s * 0.04) * root.activeMix
-      const sunY = fy + fh * 0.34 - sunLift * 0.35
-      const sunR = Math.max(1.3, s * 0.095)
+      // Sun travels smoothly along a clear arc across the upper sky.
+      const arcT = (root.phase / (Math.PI * 2))
+      const sunBaseX = fx + fw * 0.28
+      const sunBaseY = fy + fh * 0.34
+      const orbitX = fx + fw * (0.20 + 0.60 * (0.5 - 0.5 * Math.cos(root.phase)))
+      const orbitY = fy + fh * (0.46 - 0.22 * Math.sin(root.phase))
+      const sunX = sunBaseX + (orbitX - sunBaseX) * mix
+      const sunY = sunBaseY + (orbitY - sunBaseY) * mix
+      const sunR = Math.max(1.5, s * (0.105 + 0.02 * mix))
       ctx.beginPath()
       ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2, false)
-      ctx.fillStyle = root.activeMix > 0.2 ? root.accent : root.ink
+      ctx.fillStyle = mix > 0.2 ? root.accent : root.ink
       ctx.fill()
 
-      // Back horizon hill / cloud ridge (subtle parallax).
+      // Back rolling cloud/wave scrolling continuously right-to-left.
+      const scroll = arcT * fw
       ctx.beginPath()
       ctx.moveTo(fx - 2, fy + fh + 2)
-      ctx.lineTo(fx - 2, fy + fh * 0.68)
-      ctx.bezierCurveTo(
-        fx + fw * 0.28 + waveOffset * 0.7, fy + fh * 0.44 - sunLift * 0.4,
-        fx + fw * 0.65 - waveOffset * 0.6, fy + fh * 0.80,
-        fx + fw + 2, fy + fh * 0.56
-      )
+      for (let i = 0; i <= 16; i++) {
+        const u = i / 16
+        const x = fx + u * fw
+        const y = fy + fh * (0.60 + 0.10 * Math.sin((u * Math.PI * 2) + root.phase * 1.0))
+        ctx.lineTo(x, y)
+      }
       ctx.lineTo(fx + fw + 2, fy + fh + 2)
       ctx.closePath()
-      ctx.fillStyle = Qt.rgba(frameColor.r, frameColor.g, frameColor.b, 0.34 + 0.16 * root.activeMix)
+      ctx.fillStyle = Qt.rgba(frameColor.r, frameColor.g, frameColor.b, 0.34 + 0.14 * mix)
       ctx.fill()
 
-      // Front horizon wave (crisp flowing stroke/fill).
+      // Front rolling wave moving faster in opposite phase for clear parallax.
       ctx.beginPath()
       ctx.moveTo(fx - 2, fy + fh + 2)
-      ctx.lineTo(fx - 2, fy + fh * 0.78)
-      ctx.bezierCurveTo(
-        fx + fw * 0.35 - waveOffset, fy + fh * 0.90,
-        fx + fw * 0.68 + waveOffset, fy + fh * 0.48 + sunLift * 0.25,
-        fx + fw + 2, fy + fh * 0.72
-      )
+      for (let i = 0; i <= 16; i++) {
+        const u = i / 16
+        const x = fx + u * fw
+        const y = fy + fh * (0.74 + 0.12 * Math.sin((u * Math.PI * 2.5) - root.phase * 2.0 + scroll * 0.0))
+        ctx.lineTo(x, y)
+      }
       ctx.lineTo(fx + fw + 2, fy + fh + 2)
       ctx.closePath()
-      ctx.fillStyle = Qt.rgba(frameColor.r, frameColor.g, frameColor.b, 0.72)
+      ctx.fillStyle = Qt.rgba(frameColor.r, frameColor.g, frameColor.b, 0.78)
       ctx.fill()
 
       ctx.restore()
 
-      // Outer rounded screen frame.
+      // Outer rounded sky-frame border.
       roundedRect(ctx, fx, fy, fw, fh, rad)
       ctx.strokeStyle = frameColor
       ctx.lineWidth = strokeW
