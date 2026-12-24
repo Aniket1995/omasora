@@ -51,6 +51,10 @@ if [[ " $* " != *"height<=2160"* ]]; then
   echo "missing 4K height<=2160 selector" >&2
   exit 1
 fi
+if [[ " $* " != *"--max-filesize"* ]]; then
+  echo "missing --max-filesize bound" >&2
+  exit 1
+fi
 out=""
 for ((i=1; i<=$#; i++)); do
   if [[ "${!i}" == "-o" ]]; then j=$((i+1)); out="${!j}"; fi
@@ -71,6 +75,9 @@ cat > "$TMP/bin/ffmpeg" <<'EOF'
 if [[ " $* " == *"-movflags +faststart"* && " $* " != *"-c:v copy"* ]]; then
   echo "should stream-copy vp9 without lossy re-encode" >&2
   exit 1
+fi
+if [[ " $* " == *"-movflags +faststart"* ]]; then
+  [[ " $* " == *" -t "* && " $* " == *" -fs "* ]] || { echo "missing ffmpeg -t/-fs bounds" >&2; exit 1; }
 fi
 for a in "$@"; do last="$a"; done
 printf 'png-or-mp4' > "$last"
@@ -161,6 +168,31 @@ if "$ROOT/bin/wallreel" delete "builtin.mp4" 2>/dev/null; then
 fi
 "$ROOT/bin/wallreel" delete "swiss-alps-4k--yt-vid12345.mp4" >/dev/null
 [[ ! -e "$renamed_file" ]] || fail "regular file should be deleted"
+
+# Symlinked state / cache targets must never be overwritten.
+victim="$TMP/victim.txt"
+printf 'keep-me' > "$victim"
+ln -sf "$victim" "$WALLREEL_CACHE_DIR/titles.json"
+CACHE_DIR="$WALLREEL_CACHE_DIR"
+STATE_DIR="$WALLREEL_STATE_DIR"
+source "$ROOT/bin/wallreel-lib.sh"
+remember_title "abc123" "Should Not Write"
+assert_eq "$(cat "$victim")" "keep-me" "remember_title must refuse symlinked titles.json"
+rm -f "$WALLREEL_CACHE_DIR/titles.json"
+
+ln -sf "$victim" "$WALLREEL_STATE_DIR/mac-lock-video-pos.json"
+printf 'clip' > "$TMP/small.mp4"
+if "$ROOT/bin/wallreel" set "$TMP/small.mp4" 2>/dev/null; then
+  fail "set should refuse symlinked state file"
+fi
+assert_eq "$(cat "$victim")" "keep-me" "apply_video_path must refuse symlinked state file"
+rm -f "$WALLREEL_STATE_DIR/mac-lock-video-pos.json"
+
+# Oversized local file must be rejected.
+if WALLREEL_MAX_OUTPUT_BYTES=2 "$ROOT/bin/wallreel" set "$TMP/small.mp4" 2>/dev/null; then
+  fail "should reject oversized video file"
+fi
+rm -f "$WALLREEL_VIDEOS_DIR/small.mp4"
 
 echo "[6/6] Testing missing Lock Screen Explorer error message..."
 cat > "$TMP/bin/omarchy-shell" <<'EOF'

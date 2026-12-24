@@ -24,15 +24,28 @@ cmd_set() {
   [[ -n "$input" ]] || die "usage: wallreel set <youtube-url|local-file>"
 
   if [[ -f "$input" ]]; then
+    [[ ! -L "$input" ]] || die "refusing to copy symlink: $input"
     local ext="${input##*.}"
     ext="${ext,,}"
     case "$ext" in
       mp4|webm|mkv|mov) ;;
       *) die "unsupported video format: .$ext" ;;
     esac
+    (( $(file_size_bytes "$input") <= MAX_OUTPUT_BYTES )) || die "video exceeds maximum size limit (${MAX_OUTPUT_BYTES} bytes)"
     mkdir -p "$VIDEOS_DIR"
+    refuse_symlink "$VIDEOS_DIR"
     local dest="$VIDEOS_DIR/$(basename "$input")"
-    [[ "$(realpath "$input")" != "$(realpath -m "$dest")" ]] && cp -f -- "$input" "$dest"
+    refuse_symlink "$dest"
+    if [[ "$(realpath "$input")" != "$(realpath -m "$dest")" ]]; then
+      local tmp_cp
+      tmp_cp=$(mktemp "$VIDEOS_DIR/.copy.XXXXXX") || die "could not create temporary file"
+      if cp -f -- "$input" "$tmp_cp" && chmod 0644 "$tmp_cp" && mv -f -- "$tmp_cp" "$dest"; then
+        :
+      else
+        rm -f -- "$tmp_cp"
+        die "failed to copy video file"
+      fi
+    fi
     apply_video_path "$dest"
     return 0
   fi
@@ -58,7 +71,7 @@ cmd_set() {
 
   echo "PROGRESS 5 fetching_info"
   local meta
-  meta=$("$YTDLP_CMD" --no-playlist --skip-download --socket-timeout 15 --print '%(id)s' --print '%(title).120s' -- "$url" 2>/dev/null || true)
+  meta=$(run_with_timeout "$INFO_TIMEOUT_SEC" "$YTDLP_CMD" --no-playlist --skip-download --socket-timeout 15 --print '%(id)s' --print '%(title).120s' -- "$url" 2>/dev/null | head -c 4096 || true)
   if [[ -n "$meta" ]]; then
     local parsed_id parsed_title
     parsed_id=$(sanitize_id "$(printf '%s\n' "$meta" | sed -n '1p')")
@@ -79,10 +92,13 @@ cmd_set() {
   local slug out_file
   slug=$(slugify "$title")
   out_file="$VIDEOS_DIR/${slug:+${slug}--}yt-${vid}.mp4"
+  refuse_symlink "$VIDEOS_DIR"
+  refuse_symlink "$out_file"
 
+  # Keep temp directory beside destination so final mv is atomic on same filesystem.
   local tmp_dir
-  tmp_dir=$(mktemp -d)
-  trap 'rm -rf "$tmp_dir"' RETURN
+  tmp_dir=$(mktemp -d "$VIDEOS_DIR/.wallreel.XXXXXX")
+  trap 'rm -rf -- "$tmp_dir"' RETURN
 
   echo "PROGRESS 10 downloading"
   local last_line="" last_pct=-1
@@ -95,28 +111,36 @@ cmd_set() {
         echo "PROGRESS $pct downloading"
       fi
     fi
-  done < <("$YTDLP_CMD" --no-playlist --newline --socket-timeout 20 \
+  done < <(run_with_timeout "$DOWNLOAD_TIMEOUT_SEC" "$YTDLP_CMD" --no-playlist --newline --socket-timeout 20 \
+    --max-filesize "$MAX_DOWNLOAD_BYTES" \
     -f "bv*[height<=2160]/b[height<=2160]/bv*/b" \
     -S "res:2160,fps,vbr" \
     -o "$tmp_dir/raw.%(ext)s" -- "$url" 2>&1 || printf 'YTDLP_EXIT_ERR\n')
 
-  [[ "$last_line" == "YTDLP_EXIT_ERR" ]] && die "download failed"
+  [[ "$last_line" == "YTDLP_EXIT_ERR" ]] && die "download failed or exceeded time/size limit"
   local raw_file=""
   for f in "$tmp_dir"/raw.*; do
-    [[ -f "$f" ]] && { raw_file="$f"; break; }
+    [[ -f "$f" && ! -L "$f" ]] && { raw_file="$f"; break; }
   done
   [[ -n "$raw_file" ]] || die "download failed${last_line:+: $last_line}"
+  (( $(file_size_bytes "$raw_file") <= MAX_DOWNLOAD_BYTES )) || die "downloaded file exceeds size limit"
 
   echo "PROGRESS 92 optimizing"
   local codec
-  codec=$("$FFPROBE_CMD" -v error -select_streams v:0 -show_entries stream=codec_name -of default=nw=1:nk=1 "$raw_file" 2>/dev/null | head -n 1 || true)
+  codec=$(run_with_timeout "$FFPROBE_TIMEOUT_SEC" "$FFPROBE_CMD" -v error -select_streams v:0 -show_entries stream=codec_name -of default=nw=1:nk=1 "$raw_file" 2>/dev/null | head -n 1 || true)
   if [[ "$codec" == "h264" || "$codec" == "hevc" || "$codec" == "vp9" || "$codec" == "av1" ]]; then
-    "$FFMPEG_CMD" -y -loglevel error -i "$raw_file" -c:v copy -an -metadata "title=$title" -movflags +faststart "$tmp_dir/out.mp4"
+    run_with_timeout "$FFMPEG_TIMEOUT_SEC" "$FFMPEG_CMD" -y -loglevel error -i "$raw_file" -t "$MAX_DURATION_SEC" -c:v copy -an -metadata "title=$title" -movflags +faststart -fs "$MAX_OUTPUT_BYTES" "$tmp_dir/out.mp4" \
+      || die "media remux failed or timed out"
   else
-    "$FFMPEG_CMD" -y -loglevel error -i "$raw_file" -c:v libx264 -preset slow -crf 14 -pix_fmt yuv420p -an -metadata "title=$title" -movflags +faststart "$tmp_dir/out.mp4"
+    run_with_timeout "$FFMPEG_TIMEOUT_SEC" "$FFMPEG_CMD" -y -loglevel error -i "$raw_file" -t "$MAX_DURATION_SEC" -c:v libx264 -preset slow -crf 14 -pix_fmt yuv420p -an -metadata "title=$title" -movflags +faststart -fs "$MAX_OUTPUT_BYTES" "$tmp_dir/out.mp4" \
+      || die "media transcode failed or timed out"
   fi
-  mv -f "$tmp_dir/out.mp4" "$out_file"
-  rm -rf "$tmp_dir"
+  [[ -s "$tmp_dir/out.mp4" && ! -L "$tmp_dir/out.mp4" ]] || die "optimized video output is missing or empty"
+  (( $(file_size_bytes "$tmp_dir/out.mp4") <= MAX_OUTPUT_BYTES )) || die "optimized video exceeds maximum size limit"
+  chmod 0644 "$tmp_dir/out.mp4"
+  refuse_symlink "$out_file"
+  mv -f -- "$tmp_dir/out.mp4" "$out_file"
+  rm -rf -- "$tmp_dir"
   trap - RETURN
   remember_title "$vid" "$title"
   ensure_thumbnail "$out_file" "$(basename "${out_file%.*}")" "$vid" >/dev/null || true

@@ -1,6 +1,17 @@
 #!/bin/bash
 # Shared helpers for wallreel: sanitization, metadata, thumbnails, and lock-screen apply.
 
+MAX_DOWNLOAD_BYTES="${WALLREEL_MAX_DOWNLOAD_BYTES:-524288000}"
+MAX_OUTPUT_BYTES="${WALLREEL_MAX_OUTPUT_BYTES:-524288000}"
+MAX_DURATION_SEC="${WALLREEL_MAX_DURATION_SEC:-300}"
+MAX_THUMB_BYTES="${WALLREEL_MAX_THUMB_BYTES:-2097152}"
+MAX_FRAME_BYTES="${WALLREEL_MAX_FRAME_BYTES:-33554432}"
+INFO_TIMEOUT_SEC="${WALLREEL_INFO_TIMEOUT_SEC:-20}"
+DOWNLOAD_TIMEOUT_SEC="${WALLREEL_DOWNLOAD_TIMEOUT_SEC:-180}"
+FFPROBE_TIMEOUT_SEC="${WALLREEL_FFPROBE_TIMEOUT_SEC:-15}"
+FFMPEG_TIMEOUT_SEC="${WALLREEL_FFMPEG_TIMEOUT_SEC:-180}"
+THUMB_TIMEOUT_SEC="${WALLREEL_THUMB_TIMEOUT_SEC:-15}"
+
 die() {
   echo "wallreel: $*" >&2
   exit 1
@@ -8,6 +19,24 @@ die() {
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "missing required tool: $1"
+}
+
+run_with_timeout() {
+  local secs="$1"; shift
+  if command -v timeout >/dev/null 2>&1; then
+    timeout -k 3 "$secs" "$@"
+  else
+    "$@"
+  fi
+}
+
+file_size_bytes() {
+  stat -c%s "$1" 2>/dev/null || echo 0
+}
+
+refuse_symlink() {
+  local target="$1"
+  [[ ! -L "$target" ]] || die "refusing to follow symlink: $target"
 }
 
 sanitize_id() {
@@ -76,18 +105,36 @@ format_size() {
   }'
 }
 
+write_json_atomic() {
+  local dest="$1" json_payload="$2"
+  local dir
+  dir=$(dirname "$dest")
+  mkdir -p "$dir"
+  [[ ! -L "$dir" && ! -L "$dest" ]] || return 1
+  local tmp
+  tmp=$(mktemp "$dir/.wallreel-json.XXXXXX") || return 1
+  if printf '%s\n' "$json_payload" > "$tmp" && chmod 0600 "$tmp" && mv -f -- "$tmp" "$dest"; then
+    return 0
+  fi
+  rm -f -- "$tmp"
+  return 1
+}
+
 remember_title() {
   local key="$1" val
   val=$(clean_title_str "${2:-}")
   [[ -n "$key" && -n "$val" ]] || return 0
   mkdir -p "$CACHE_DIR"
+  [[ ! -L "$CACHE_DIR" ]] || return 0
   local db="$CACHE_DIR/titles.json"
-  local tmp="$db.tmp.$$"
+  [[ ! -L "$db" ]] || return 0
+  local updated
   if [[ -f "$db" ]] && jq -e 'type == "object"' "$db" >/dev/null 2>&1; then
-    jq -c --arg k "$key" --arg v "$val" '. + {($k): $v}' "$db" > "$tmp" && mv -f "$tmp" "$db"
+    updated=$(jq -c --arg k "$key" --arg v "$val" '. + {($k): $v}' "$db") || return 0
   else
-    jq -cn --arg k "$key" --arg v "$val" '{($k): $v}' > "$tmp" && mv -f "$tmp" "$db"
+    updated=$(jq -cn --arg k "$key" --arg v "$val" '{($k): $v}') || return 0
   fi
+  write_json_atomic "$db" "$updated" || true
 }
 
 fetch_oembed_title() {
@@ -99,7 +146,7 @@ fetch_oembed_title() {
     raw=$(head -c 16384 "${OEMBED_BASE#file://}" 2>/dev/null || true)
   else
     command -v curl >/dev/null 2>&1 || return 1
-    raw=$(curl -fsSL --max-time 3 -- "${OEMBED_BASE}?url=https://www.youtube.com/watch?v=${vid}&format=json" 2>/dev/null | head -c 16384 || true)
+    raw=$(run_with_timeout 5 curl -fsSL --max-time 3 --max-filesize 16384 -- "${OEMBED_BASE}?url=https://www.youtube.com/watch?v=${vid}&format=json" 2>/dev/null | head -c 16384 || true)
   fi
   [[ -n "$raw" ]] || return 1
   title=$(clean_title_str "$(jq -r '.title // empty' <<<"$raw" 2>/dev/null || true)")
@@ -110,14 +157,26 @@ fetch_oembed_title() {
 ensure_thumbnail() {
   local video_path="$1" base="$2" yt_id="${3:-}"
   mkdir -p "$CACHE_DIR"
+  [[ ! -L "$CACHE_DIR" ]] || return 0
   local thumb="$CACHE_DIR/${base}.jpg"
-  if [[ ! -s "$thumb" && -n "$yt_id" && -s "$CACHE_DIR/yt-${yt_id}.jpg" ]]; then
-    mv -f "$CACHE_DIR/yt-${yt_id}.jpg" "$thumb" 2>/dev/null || true
+  [[ ! -L "$thumb" ]] || return 0
+  if [[ ! -s "$thumb" && -n "$yt_id" && -f "$CACHE_DIR/yt-${yt_id}.jpg" && ! -L "$CACHE_DIR/yt-${yt_id}.jpg" ]]; then
+    mv -f -- "$CACHE_DIR/yt-${yt_id}.jpg" "$thumb" 2>/dev/null || true
   fi
   if [[ ! -s "$thumb" ]] && command -v "$FFMPEG_CMD" >/dev/null 2>&1; then
-    "$FFMPEG_CMD" -y -loglevel error -ss 1.0 -i "$video_path" -frames:v 1 -vf "scale=320:-2" -q:v 4 "$thumb" 2>/dev/null || rm -f "$thumb"
+    local tmp
+    tmp=$(mktemp --suffix=.jpg "$CACHE_DIR/.thumb.XXXXXX") || return 0
+    if run_with_timeout "$THUMB_TIMEOUT_SEC" "$FFMPEG_CMD" -y -loglevel error -ss 1.0 -i "$video_path" \
+        -frames:v 1 -vf "scale=320:-2" -q:v 4 -fs "$MAX_THUMB_BYTES" -f image2 "$tmp" 2>/dev/null \
+        && [[ -s "$tmp" && ! -L "$tmp" ]] \
+        && (( $(file_size_bytes "$tmp") <= MAX_THUMB_BYTES )); then
+      chmod 0644 "$tmp"
+      mv -f -- "$tmp" "$thumb" 2>/dev/null || rm -f -- "$tmp"
+    else
+      rm -f -- "$tmp"
+    fi
   fi
-  [[ -s "$thumb" ]] && printf '%s' "$thumb" || true
+  [[ -s "$thumb" && ! -L "$thumb" ]] && printf '%s' "$thumb" || true
 }
 
 apply_video_path() {
@@ -136,22 +195,33 @@ apply_video_path() {
 
   [[ -f "$path" ]] || die "video file not found: $path"
   mkdir -p "$STATE_DIR" "$STATE_DIR/mac-lock-frames"
+  [[ ! -L "$STATE_DIR" && ! -L "$STATE_DIR/mac-lock-frames" ]] || die "refusing to use symlinked state directory"
   local pos="$STATE_DIR/mac-lock-video-pos.json"
   if command -v jq >/dev/null 2>&1; then
-    jq -cn --arg v "$path" '{video:$v,position:0}' > "$pos.tmp.$$" && mv -f "$pos.tmp.$$" "$pos" || rm -f "$pos.tmp.$$"
+    local payload
+    payload=$(jq -cn --arg v "$path" '{video:$v,position:0}')
+    write_json_atomic "$pos" "$payload" || die "refusing to overwrite unsafe state file: $pos"
   fi
 
   if command -v "$FFMPEG_CMD" >/dev/null 2>&1; then
-    local frame="$STATE_DIR/mac-lock-frames/frame-$(date +%s%3N).png"
-    if "$FFMPEG_CMD" -y -loglevel error -ss 0.5 -i "$path" -frames:v 1 "$frame" 2>/dev/null && [[ -s "$frame" ]]; then
-      find "$STATE_DIR/mac-lock-frames" -maxdepth 1 -name 'frame-*.png' ! -path "$frame" -delete 2>/dev/null || true
+    local frames_dir="$STATE_DIR/mac-lock-frames"
+    local tmp_frame frame="$frames_dir/frame-$(date +%s%3N).png"
+    tmp_frame=$(mktemp --suffix=.png "$frames_dir/.frame.XXXXXX") || tmp_frame=""
+    if [[ -n "$tmp_frame" ]] && run_with_timeout "$THUMB_TIMEOUT_SEC" "$FFMPEG_CMD" -y -loglevel error \
+        -ss 0.5 -i "$path" -frames:v 1 -fs "$MAX_FRAME_BYTES" -f image2 "$tmp_frame" 2>/dev/null \
+        && [[ -s "$tmp_frame" && ! -L "$tmp_frame" ]] \
+        && (( $(file_size_bytes "$tmp_frame") <= MAX_FRAME_BYTES )) \
+        && [[ ! -L "$frame" ]]; then
+      chmod 0644 "$tmp_frame"
+      mv -f -- "$tmp_frame" "$frame"
+      find "$frames_dir" -maxdepth 1 -type f -name 'frame-*.png' ! -path "$frame" -delete 2>/dev/null || true
       mkdir -p "$STATE_DIR/current"
       ln -nsf "$frame" "$STATE_DIR/current/background"
       if ! "$SHELL_CMD" background setInstant "$frame" >/dev/null 2>&1; then
         command -v "$BG_SET_CMD" >/dev/null 2>&1 && "$BG_SET_CMD" "$frame" >/dev/null 2>&1 || true
       fi
     else
-      rm -f "$frame"
+      [[ -n "$tmp_frame" ]] && rm -f -- "$tmp_frame"
     fi
   fi
 
@@ -206,15 +276,17 @@ rename_video_file() {
     remember_title "file:${new_base}.${ext}" "$new_label"
   fi
   new_path="$VIDEOS_DIR/${new_base}.${ext}"
-  if [[ "$old_path" != "$new_path" && ! -e "$new_path" ]]; then
+  if [[ "$old_path" != "$new_path" && ! -e "$new_path" && ! -L "$new_path" ]]; then
     mv -f -- "$old_path" "$new_path"
     local old_base="${old_name%.*}"
-    [[ -s "$CACHE_DIR/${old_base}.jpg" ]] && mv -f "$CACHE_DIR/${old_base}.jpg" "$CACHE_DIR/${new_base}.jpg" 2>/dev/null || true
+    [[ -f "$CACHE_DIR/${old_base}.jpg" && ! -L "$CACHE_DIR/${old_base}.jpg" && ! -L "$CACHE_DIR/${new_base}.jpg" ]] && \
+      mv -f -- "$CACHE_DIR/${old_base}.jpg" "$CACHE_DIR/${new_base}.jpg" 2>/dev/null || true
     if [[ "$active_path" == "$old_path" ]] && command -v "$SHELL_CMD" >/dev/null 2>&1; then
       "$SHELL_CMD" lock setVideo "$new_path" >/dev/null 2>&1 || true
       if [[ -f "$STATE_DIR/mac-lock-video-pos.json" ]] && command -v jq >/dev/null 2>&1; then
-        jq -cn --arg v "$new_path" '{video:$v,position:0}' > "$STATE_DIR/mac-lock-video-pos.json.tmp" && \
-          mv -f "$STATE_DIR/mac-lock-video-pos.json.tmp" "$STATE_DIR/mac-lock-video-pos.json" || true
+        local payload
+        payload=$(jq -cn --arg v "$new_path" '{video:$v,position:0}')
+        write_json_atomic "$STATE_DIR/mac-lock-video-pos.json" "$payload" || true
       fi
     fi
     printf '%s' "$new_path"
