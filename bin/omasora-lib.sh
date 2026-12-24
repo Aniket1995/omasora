@@ -17,6 +17,54 @@ die() {
   exit 1
 }
 
+dir_size_bytes() {
+  local dir="$1"
+  [[ -d "$dir" ]] || { echo 0; return 0; }
+  du -sb "$dir" 2>/dev/null | awk '{ print $1 }' || echo 0
+}
+
+# Run a download command inside its own process group with both a wall-clock
+# deadline and a live byte ceiling polled every 0.5s. Enforces byte limits on
+# clipped (--download-sections) transfers as well as normal transfers.
+run_bounded_download() {
+  local watch_dir="$1" max_bytes="$2" max_secs="$3"; shift 3
+  local exceeded_flag="$watch_dir/.size_exceeded"
+  local timed_out_flag="$watch_dir/.timed_out"
+  rm -f -- "$exceeded_flag" "$timed_out_flag"
+
+  local start_ts
+  start_ts=$(date +%s)
+  setsid "$@" &
+  local dl_pid=$!
+
+  while kill -0 "$dl_pid" 2>/dev/null; do
+    local sz elapsed
+    sz=$(dir_size_bytes "$watch_dir")
+    elapsed=$(( $(date +%s) - start_ts ))
+    if (( sz > max_bytes )); then
+      printf '1\n' > "$exceeded_flag"
+      kill -TERM -- "-$dl_pid" 2>/dev/null || kill -TERM "$dl_pid" 2>/dev/null || true
+      sleep 1
+      kill -KILL -- "-$dl_pid" 2>/dev/null || kill -KILL "$dl_pid" 2>/dev/null || true
+      break
+    fi
+    if (( elapsed >= max_secs )); then
+      printf '1\n' > "$timed_out_flag"
+      kill -TERM -- "-$dl_pid" 2>/dev/null || kill -TERM "$dl_pid" 2>/dev/null || true
+      sleep 1
+      kill -KILL -- "-$dl_pid" 2>/dev/null || kill -KILL "$dl_pid" 2>/dev/null || true
+      break
+    fi
+    sleep 0.5
+  done
+
+  local rc=0
+  wait "$dl_pid" 2>/dev/null || rc=$?
+  [[ -f "$exceeded_flag" ]] && return 125
+  [[ -f "$timed_out_flag" ]] && return 124
+  return "$rc"
+}
+
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "missing required tool: $1"
 }

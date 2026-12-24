@@ -170,6 +170,35 @@ mkdir -p "$OMASORA_STATE_DIR/mac-lock-frames"
 head -c 6144 /dev/zero > "$OMASORA_STATE_DIR/mac-lock-frames/.grab-test.png"
 "$ROOT/bin/omasora" set-frame "$OMASORA_STATE_DIR/mac-lock-frames/.grab-test.png" "$expected_file" 22222 >/dev/null
 jq -e '.position == 22222' "$OMASORA_STATE_DIR/mac-lock-video-pos.json" >/dev/null || fail "set-frame should persist exact ms position"
+
+# Verify live mid-transfer byte ceiling aborts clipped transfers.
+cat > "$TMP/bin/yt-dlp-grow" <<'EOF'
+#!/bin/bash
+if [[ " $* " == *" --print "* ]]; then
+  echo "grow99999"
+  echo "Growing Stream"
+  echo "2495"
+  echo "5765470736"
+  exit 0
+fi
+out=""
+for ((i=1; i<=$#; i++)); do
+  if [[ "${!i}" == "-o" ]]; then j=$((i+1)); out="${!j}"; fi
+done
+head -c 65536 /dev/zero > "${out/%(ext)s/mp4}"
+sleep 5
+EOF
+chmod +x "$TMP/bin/yt-dlp-grow"
+grow_out=$(OMASORA_YTDLP="$TMP/bin/yt-dlp-grow" OMASORA_MAX_DOWNLOAD_BYTES=16384 "$ROOT/bin/omasora" set "https://youtu.be/grow99999" --confirm-large 2>&1 || true)
+assert_contains "$grow_out" "exceeded" "clipped transfer exceeding byte ceiling must be aborted mid-transfer"
+
+# Verify concurrent set is blocked by flock and leaves active temp dir intact.
+mkdir -p "$OMASORA_VIDEOS_DIR/.omasora.active"
+printf 'in-flight' > "$OMASORA_VIDEOS_DIR/.omasora.active/raw.mp4.part"
+flock_out=$(bash -c 'exec 9>"$1/.omasora.lock"; flock -x 9; "$2" set "$3" 2>&1 || true' _ "$OMASORA_VIDEOS_DIR" "$ROOT/bin/omasora" "$TMP/small.mp4")
+assert_contains "$flock_out" "already running" "concurrent set must be rejected by flock"
+[[ -f "$OMASORA_VIDEOS_DIR/.omasora.active/raw.mp4.part" ]] || fail "locked concurrent job must not delete active temp dir"
+rm -rf "$OMASORA_VIDEOS_DIR/.omasora.active"
 assert_eq "$(cat "$OMASORA_TEST_SHELL_STATE")" "$expected_file" "setVideo should receive mp4 path"
 jq -e '.video | endswith("yt-vid12345.mp4")' "$OMASORA_STATE_DIR/mac-lock-video-pos.json" >/dev/null
 

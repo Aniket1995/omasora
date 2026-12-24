@@ -30,6 +30,18 @@ cmd_set() {
   local confirm_large=0
   [[ "${2:-}" == "--confirm-large" ]] && confirm_large=1
   [[ -n "$input" ]] || die "usage: omasora set <youtube-url|local-file> [--confirm-large]"
+
+  mkdir -p "$VIDEOS_DIR"
+  refuse_symlink "$VIDEOS_DIR"
+  local lock_file="$VIDEOS_DIR/.omasora.lock"
+  refuse_symlink "$lock_file"
+  # Serialize operations sharing VIDEOS_DIR so cleanup only touches provably
+  # abandoned temporary paths from dead prior runs.
+  exec 9>"$lock_file"
+  if command -v flock >/dev/null 2>&1; then
+    flock -n 9 || die "another OmaSora download is already running"
+  fi
+  trap 'exec 9>&- 2>/dev/null || true' RETURN EXIT INT TERM
   cleanup_stale_temps
 
   if [[ -f "$input" ]]; then
@@ -140,7 +152,7 @@ cmd_set() {
   # Keep temp directory beside destination so final mv is atomic on same filesystem.
   local tmp_dir
   tmp_dir=$(mktemp -d "$VIDEOS_DIR/.omasora.XXXXXX")
-  trap 'rm -rf -- "${tmp_dir:-}"' RETURN EXIT INT TERM
+  trap 'rm -rf -- "${tmp_dir:-}"; exec 9>&- 2>/dev/null || true' RETURN EXIT INT TERM
 
   if (( will_clip )); then
     echo "PROGRESS 10 clipping"
@@ -159,7 +171,8 @@ cmd_set() {
         echo "PROGRESS $pct downloading"
       fi
     fi
-  done < <(run_with_timeout "$DOWNLOAD_TIMEOUT_SEC" "$YTDLP_CMD" --no-playlist --newline --socket-timeout 20 \
+  done < <(run_bounded_download "$tmp_dir" "$MAX_DOWNLOAD_BYTES" "$DOWNLOAD_TIMEOUT_SEC" \
+    "$YTDLP_CMD" --no-playlist --newline --socket-timeout 20 \
     -f "bv*[height<=2160]/b[height<=2160]/bv*/b" \
     -S "res:2160,fps,vbr" \
     "${extra_ytdlp_args[@]}" \
@@ -169,6 +182,8 @@ cmd_set() {
     local code="${last_line#YTDLP_EXIT_ERR:}"
     if [[ "$code" == "124" ]]; then
       die "download timed out after ${DOWNLOAD_TIMEOUT_SEC}s"
+    elif [[ "$code" == "125" ]]; then
+      die "download aborted: exceeded ${MAX_DOWNLOAD_BYTES} byte limit"
     fi
     die "download failed (exceeded size limit or network error)"
   fi
