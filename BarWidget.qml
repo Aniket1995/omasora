@@ -20,6 +20,7 @@ Panel {
   property string lockDesign: ""
   property bool lockExplorerInstalled: true
   property bool macosDesignInstalled: false
+  property bool smoothUnlock: true
   property var videos: []
   property var hoveredVideo: null
   property bool busy: false
@@ -123,6 +124,7 @@ Panel {
           root.lockDesign = String(data.design || "")
           root.lockExplorerInstalled = data.lockExplorerInstalled === true
           root.macosDesignInstalled = data.macosDesignInstalled === true
+          root.smoothUnlock = data.smoothUnlock !== false
           root.videos = Array.isArray(data.videos) ? data.videos : []
         } catch (e) {}
       }
@@ -442,6 +444,22 @@ Panel {
               root.confirmDeleteFile = ""
               root.runCli(["delete", fname], "status.deleted")
             }
+          }
+        }
+
+        // Smooth unlock toggle (enabled by default; opt-out returns instant unlock).
+        RowLayout {
+          width: parent.width; spacing: Style.space(8)
+          Text {
+            Layout.fillWidth: true; textFormat: Text.PlainText
+            text: "Smooth unlock (match final frame)"
+            color: Commons.Color.popups.text; opacity: 0.78
+            font.family: Style.font.family; font.pixelSize: Style.font.caption
+          }
+          ToggleSwitch {
+            checked: root.smoothUnlock; enabled: !root.busy
+            foreground: Commons.Color.popups.text; accent: Commons.Color.accent
+            onToggled: { const next = !root.smoothUnlock; root.smoothUnlock = next; root.runCli(["set-smooth-unlock", next ? "on" : "off"], "") }
           }
         }
 

@@ -92,7 +92,8 @@ if [[ " $* " == *"-movflags +faststart"* ]]; then
   [[ " $* " == *" -t "* && " $* " == *" -fs "* ]] || { echo "missing ffmpeg -t/-fs bounds" >&2; exit 1; }
 fi
 for a in "$@"; do last="$a"; done
-printf 'png-or-mp4' > "$last"
+# Write >4 KiB so apply_frame_file size sanity guard passes.
+head -c 6144 /dev/zero > "$last"
 EOF
 
 cat > "$TMP/bin/omarchy-theme-bg-set" <<'EOF'
@@ -159,6 +160,16 @@ WALLREEL_WARN_SIZE_BYTES=1000 "$ROOT/bin/wallreel" set "https://youtu.be/longvid
 cap_out=$("$ROOT/bin/wallreel" capture-frame "$expected_file" 12345)
 assert_contains "$cap_out" "Captured frame at 12.345s" "capture-frame should extract exact ms position"
 jq -e '.position == 12345' "$WALLREEL_STATE_DIR/mac-lock-video-pos.json" >/dev/null || fail "capture-frame should persist exact ms position"
+# Verify smooth-unlock toggle round-trip + status JSON field.
+"$ROOT/bin/wallreel" set-smooth-unlock off >/dev/null
+jq -e '.smoothUnlock == false' <<<"$("$ROOT/bin/wallreel" status --json)" >/dev/null || fail "smoothUnlock should be false after toggle off"
+"$ROOT/bin/wallreel" set-smooth-unlock on >/dev/null
+jq -e '.smoothUnlock == true' <<<"$("$ROOT/bin/wallreel" status --json)" >/dev/null || fail "smoothUnlock should be true after toggle on"
+# Verify set-frame accepts valid grabbed frame inside mac-lock-frames.
+mkdir -p "$WALLREEL_STATE_DIR/mac-lock-frames"
+head -c 6144 /dev/zero > "$WALLREEL_STATE_DIR/mac-lock-frames/.grab-test.png"
+"$ROOT/bin/wallreel" set-frame "$WALLREEL_STATE_DIR/mac-lock-frames/.grab-test.png" "$expected_file" 22222 >/dev/null
+jq -e '.position == 22222' "$WALLREEL_STATE_DIR/mac-lock-video-pos.json" >/dev/null || fail "set-frame should persist exact ms position"
 assert_eq "$(cat "$WALLREEL_TEST_SHELL_STATE")" "$expected_file" "setVideo should receive mp4 path"
 jq -e '.video | endswith("yt-vid12345.mp4")' "$WALLREEL_STATE_DIR/mac-lock-video-pos.json" >/dev/null
 

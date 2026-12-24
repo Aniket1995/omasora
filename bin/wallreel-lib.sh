@@ -179,6 +179,26 @@ ensure_thumbnail() {
   [[ -s "$thumb" && ! -L "$thumb" ]] && printf '%s' "$thumb" || true
 }
 
+apply_frame_file() {
+  local tmp_frame="$1" ext="${2:-jpg}"
+  [[ -s "$tmp_frame" && ! -L "$tmp_frame" ]] || { rm -f -- "$tmp_frame"; return 1; }
+  local sz
+  sz=$(file_size_bytes "$tmp_frame")
+  (( sz >= 4096 && sz <= MAX_FRAME_BYTES )) || { rm -f -- "$tmp_frame"; return 1; }
+  local frames_dir="$STATE_DIR/mac-lock-frames"
+  local frame="$frames_dir/frame-$(date +%s%3N).${ext}"
+  [[ ! -L "$frame" ]] || { rm -f -- "$tmp_frame"; return 1; }
+  chmod 0644 "$tmp_frame"
+  mv -f -- "$tmp_frame" "$frame"
+  find "$frames_dir" -maxdepth 1 -type f \( -name 'frame-*.png' -o -name 'frame-*.jpg' \) ! -path "$frame" -delete 2>/dev/null || true
+  mkdir -p "$STATE_DIR/current"
+  ln -nsf "$frame" "$STATE_DIR/current/background"
+  if ! "$SHELL_CMD" background setInstant "$frame" >/dev/null 2>&1; then
+    command -v "$BG_SET_CMD" >/dev/null 2>&1 && "$BG_SET_CMD" "$frame" >/dev/null 2>&1 || true
+  fi
+  return 0
+}
+
 extract_and_apply_frame() {
   local path="$1" pos_sec="${2:-0.5}"
   [[ -f "$path" && ! -L "$path" ]] || return 1
@@ -186,22 +206,19 @@ extract_and_apply_frame() {
   mkdir -p "$STATE_DIR" "$STATE_DIR/mac-lock-frames"
   [[ ! -L "$STATE_DIR" && ! -L "$STATE_DIR/mac-lock-frames" ]] || return 1
   local frames_dir="$STATE_DIR/mac-lock-frames"
-  local tmp_frame frame="$frames_dir/frame-$(date +%s%3N).png"
-  tmp_frame=$(mktemp --suffix=.png "$frames_dir/.frame.XXXXXX") || return 1
+  local tmp_frame
+  tmp_frame=$(mktemp --suffix=.jpg "$frames_dir/.frame.XXXXXX") || return 1
+  # Fast high-quality JPEG (~5x faster than PNG encoding on 1080p/4K).
+  if run_with_timeout "$THUMB_TIMEOUT_SEC" "$FFMPEG_CMD" -nostdin -hwaccel auto -y -loglevel error \
+      -ss "$pos_sec" -i "$path" -frames:v 1 -update 1 -q:v 2 -fs "$MAX_FRAME_BYTES" -f image2 "$tmp_frame" 2>/dev/null; then
+    apply_frame_file "$tmp_frame" "jpg" && return 0
+  fi
+  rm -f -- "$tmp_frame"
+  # Retry without -hwaccel if GPU decode isn't available in this environment.
+  tmp_frame=$(mktemp --suffix=.jpg "$frames_dir/.frame.XXXXXX") || return 1
   if run_with_timeout "$THUMB_TIMEOUT_SEC" "$FFMPEG_CMD" -nostdin -y -loglevel error \
-      -ss "$pos_sec" -i "$path" -frames:v 1 -update 1 -fs "$MAX_FRAME_BYTES" -f image2 "$tmp_frame" 2>/dev/null \
-      && [[ -s "$tmp_frame" && ! -L "$tmp_frame" ]] \
-      && (( $(file_size_bytes "$tmp_frame") <= MAX_FRAME_BYTES )) \
-      && [[ ! -L "$frame" ]]; then
-    chmod 0644 "$tmp_frame"
-    mv -f -- "$tmp_frame" "$frame"
-    find "$frames_dir" -maxdepth 1 -type f -name 'frame-*.png' ! -path "$frame" -delete 2>/dev/null || true
-    mkdir -p "$STATE_DIR/current"
-    ln -nsf "$frame" "$STATE_DIR/current/background"
-    if ! "$SHELL_CMD" background setInstant "$frame" >/dev/null 2>&1; then
-      command -v "$BG_SET_CMD" >/dev/null 2>&1 && "$BG_SET_CMD" "$frame" >/dev/null 2>&1 || true
-    fi
-    return 0
+      -ss "$pos_sec" -i "$path" -frames:v 1 -update 1 -q:v 2 -fs "$MAX_FRAME_BYTES" -f image2 "$tmp_frame" 2>/dev/null; then
+    apply_frame_file "$tmp_frame" "jpg" && return 0
   fi
   rm -f -- "$tmp_frame"
   return 1

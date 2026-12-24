@@ -202,6 +202,34 @@ cmd_set() {
   apply_video_path "$out_file"
 }
 
+cmd_set_frame() {
+  local src_img="${1:-}" raw_path="${2:-}" pos_ms="${3:-0}"
+  [[ -n "$src_img" ]] || die "usage: wallreel set-frame <image-path> [video-path] [position-ms]"
+  mkdir -p "$STATE_DIR/mac-lock-frames"
+  [[ ! -L "$STATE_DIR" && ! -L "$STATE_DIR/mac-lock-frames" ]] || die "unsafe state directory"
+  local frames_dir real_src real_frames
+  frames_dir="$STATE_DIR/mac-lock-frames"
+  real_src=$(realpath "$src_img" 2>/dev/null || true)
+  real_frames=$(realpath -m "$frames_dir" 2>/dev/null || true)
+  [[ -n "$real_src" && "$real_src" == "$real_frames/"* && -f "$real_src" && ! -L "$src_img" ]] || die "frame must be inside mac-lock-frames"
+  local ext="${real_src##*.}"; ext="${ext,,}"
+  case "$ext" in png|jpg|jpeg) ;; *) die "unsupported frame extension" ;; esac
+  [[ "$ext" == "jpeg" ]] && ext="jpg"
+  pos_ms=$(printf '%s' "$pos_ms" | tr -cd '0-9')
+  [[ -n "$pos_ms" ]] || pos_ms=0
+  if [[ -n "$raw_path" ]] && command -v jq >/dev/null 2>&1; then
+    local vpath
+    vpath=$(resolve_local_target "$raw_path" || true)
+    if [[ -n "$vpath" ]]; then
+      local payload
+      payload=$(jq -cn --arg v "$vpath" --argjson p "$pos_ms" '{video:$v,position:$p}')
+      write_json_atomic "$STATE_DIR/mac-lock-video-pos.json" "$payload" || true
+    fi
+  fi
+  apply_frame_file "$real_src" "$ext" || die "invalid frame image"
+  echo "Applied grabbed frame"
+}
+
 cmd_capture_frame() {
   local raw_path="${1:-}" pos_ms="${2:-0}"
   [[ -n "$raw_path" ]] || die "usage: wallreel capture-frame <video-path> <position-ms>"
@@ -259,6 +287,32 @@ cmd_delete() {
   rm -f -- "$CACHE_DIR/${base%.*}.jpg"
   [[ "$active" == "$path" ]] && apply_video_path "" >/dev/null 2>&1 || true
   echo "Deleted: $base"
+}
+
+read_smooth_unlock() {
+  local cfg="$STATE_DIR/wallreel-settings.json"
+  if [[ -f "$cfg" && ! -L "$cfg" ]] && command -v jq >/dev/null 2>&1; then
+    local val
+    val=$(jq -r 'if .smoothUnlock == false then "false" else "true" end' "$cfg" 2>/dev/null || echo "true")
+    printf '%s' "$val"
+    return 0
+  fi
+  printf 'true'
+}
+
+cmd_set_smooth_unlock() {
+  local mode="${1:-}"
+  require_cmd jq
+  local flag="true"
+  case "$mode" in
+    on|true|1) flag="true" ;;
+    off|false|0) flag="false" ;;
+    *) die "usage: wallreel set-smooth-unlock <on|off>" ;;
+  esac
+  local payload
+  payload=$(jq -cn --argjson s "$flag" '{smoothUnlock:$s}')
+  write_json_atomic "$STATE_DIR/wallreel-settings.json" "$payload" || die "could not save setting"
+  echo "smoothUnlock=$flag"
 }
 
 cmd_status() {
@@ -349,13 +403,16 @@ cmd_status() {
   fi
 
   if (( json_mode )); then
+    local smooth_unlock
+    smooth_unlock=$(read_smooth_unlock)
     jq -cn \
       --arg activeVideo "$active" \
       --arg design "$design" \
       --argjson lockExplorerInstalled "$lock_explorer" \
       --argjson macosDesignInstalled "$macos_installed" \
+      --argjson smoothUnlock "$smooth_unlock" \
       --argjson videos "$items_json" \
-      '{activeVideo:$activeVideo, design:$design, lockExplorerInstalled:$lockExplorerInstalled, macosDesignInstalled:$macosDesignInstalled, videos:$videos}'
+      '{activeVideo:$activeVideo, design:$design, lockExplorerInstalled:$lockExplorerInstalled, macosDesignInstalled:$macosDesignInstalled, smoothUnlock:$smoothUnlock, videos:$videos}'
   else
     echo "Active video: ${active:-none}"
     echo "Lock design:  ${design:-unknown}"
@@ -409,6 +466,8 @@ case "${1:-help}" in
   set) shift; cmd_set "${1:-}" "${2:-}" ;;
   apply) shift; cmd_apply "${1:-}" ;;
   capture-frame) shift; cmd_capture_frame "${1:-}" "${2:-0}" ;;
+  set-frame) shift; cmd_set_frame "${1:-}" "${2:-}" "${3:-0}" ;;
+  set-smooth-unlock) shift; cmd_set_smooth_unlock "${1:-}" ;;
   rename) shift; cmd_rename "${1:-}" "${2:-}" ;;
   list) cmd_status ;;
   status) shift; cmd_status "${1:-}" ;;
