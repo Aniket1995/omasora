@@ -192,7 +192,7 @@ Panel {
     active: root.busy
     iconComponent: Component {
       SoraIcon {
-        animating: root.opened || root.busy
+        looping: root.busy
         ink: button.foreground
         accent: Commons.Color.accent
       }
@@ -235,13 +235,22 @@ Panel {
         width: parent.width
         spacing: Style.space(10)
 
-        PanelHero {
-          width: parent.width
-          title: strings.t("panel.title")
-          meta: root.activeVideo !== ""
-            ? strings.t("panel.subtitle.active").arg(root.activeVideoName())
-            : strings.t("panel.subtitle.static")
-          detail: root.lockDesign === "my-omasora" ? "Oma-Sora" : root.lockDesign
+        RowLayout {
+          width: parent.width; spacing: Style.space(10)
+          SoraIcon {
+            id: headerIcon
+            Layout.preferredWidth: Style.space(32); Layout.preferredHeight: Style.space(32)
+            Layout.alignment: Qt.AlignVCenter
+            looping: root.busy; ink: Commons.Color.popups.text; accent: Commons.Color.accent
+            Component.onCompleted: if (root.opened) Qt.callLater(playOnce)
+          }
+          PanelHero {
+            Layout.fillWidth: true
+            title: strings.t("panel.title")
+            meta: root.activeVideo !== "" ? strings.t("panel.subtitle.active").arg(root.activeVideoName()) : strings.t("panel.subtitle.static")
+            detail: root.lockDesign === "my-omasora" ? "Oma-Sora" : root.lockDesign
+          }
+          Connections { target: root; function onOpenedChanged() { if (root.opened) headerIcon.playOnce() } }
         }
 
         // Thumbnail preview card matching wallpaper aspect ratio (16:9 default)
