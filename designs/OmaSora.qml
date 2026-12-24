@@ -25,6 +25,32 @@ DesignBase {
   readonly property bool mapped: visible && Window.window !== null && Window.window.visible
 
   property bool videoFailed: false
+  property int lastPosMs: 0
+  property bool frameCapturedForSession: false
+  readonly property string wallreelCli: Quickshell.env("HOME") + "/.config/omarchy/plugins/io.github.aniket1995.wallreel/bin/wallreel"
+
+  function localVideoPath() {
+    var u = String(lock.videoUrl || "")
+    if (u.indexOf("file://") !== 0) return ""
+    return decodeURIComponent(u.slice(7))
+  }
+
+  function captureUnlockFrame() {
+    if (lock.snapshotMode || lock.frameCapturedForSession || lock.lastPosMs <= 0) return
+    var p = lock.localVideoPath()
+    if (!p) return
+    lock.frameCapturedForSession = true
+    Quickshell.execDetached([lock.wallreelCli, "capture-frame", p, String(lock.lastPosMs)])
+  }
+
+  onMappedChanged: {
+    if (mapped) {
+      frameCapturedForSession = false
+    } else if (lastPosMs > 0) {
+      captureUnlockFrame()
+    }
+  }
+  Component.onDestruction: captureUnlockFrame()
 
   readonly property bool videoReady: playerLoader.item ? playerLoader.item.ready : false
   readonly property bool videoShowing: playerLoader.item ? playerLoader.item.showing : false
@@ -72,6 +98,9 @@ DesignBase {
           videoOutput: videoOut
           loops: MediaPlayer.Infinite
           audioOutput: AudioOutput { muted: true }
+          onPositionChanged: {
+            if (lock.mapped && !lock.snapshotMode && position > 0) lock.lastPosMs = Math.floor(position)
+          }
           onErrorOccurred: function(error, errorString) {
             lock.videoFailed = true
             console.warn("Oma-Sora lock: cannot play", lock.videoUrl, errorString)

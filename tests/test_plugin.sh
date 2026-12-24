@@ -156,6 +156,9 @@ assert_contains "$warn_out" "CONFIRM_LARGE" "should print CONFIRM_LARGE line"
 WALLREEL_WARN_SIZE_BYTES=1000 "$ROOT/bin/wallreel" set "https://youtu.be/longvid99" --confirm-large >/dev/null
 "$ROOT/bin/wallreel" delete "long-4k-anime-compilation--yt-longvid99.mp4" >/dev/null
 "$ROOT/bin/wallreel" apply "$expected_file" >/dev/null
+cap_out=$("$ROOT/bin/wallreel" capture-frame "$expected_file" 12345)
+assert_contains "$cap_out" "Captured frame at 12.345s" "capture-frame should extract exact ms position"
+jq -e '.position == 12345' "$WALLREEL_STATE_DIR/mac-lock-video-pos.json" >/dev/null || fail "capture-frame should persist exact ms position"
 assert_eq "$(cat "$WALLREEL_TEST_SHELL_STATE")" "$expected_file" "setVideo should receive mp4 path"
 jq -e '.video | endswith("yt-vid12345.mp4")' "$WALLREEL_STATE_DIR/mac-lock-video-pos.json" >/dev/null
 

@@ -202,6 +202,27 @@ cmd_set() {
   apply_video_path "$out_file"
 }
 
+cmd_capture_frame() {
+  local raw_path="${1:-}" pos_ms="${2:-0}"
+  [[ -n "$raw_path" ]] || die "usage: wallreel capture-frame <video-path> <position-ms>"
+  local path
+  path=$(resolve_local_target "$raw_path") || die "video not inside lock-videos: $raw_path"
+  [[ -f "$path" && ! -L "$path" ]] || die "video must be a regular file"
+  pos_ms=$(printf '%s' "$pos_ms" | tr -cd '0-9')
+  [[ -n "$pos_ms" ]] || pos_ms=0
+  local pos_sec
+  pos_sec=$(awk -v ms="$pos_ms" 'BEGIN { printf "%.3f", ms / 1000.0 }')
+
+  mkdir -p "$STATE_DIR"
+  if command -v jq >/dev/null 2>&1; then
+    local payload
+    payload=$(jq -cn --arg v "$path" --argjson p "$pos_ms" '{video:$v,position:$p}')
+    write_json_atomic "$STATE_DIR/mac-lock-video-pos.json" "$payload" || true
+  fi
+  extract_and_apply_frame "$path" "$pos_sec" || die "could not capture frame at ${pos_sec}s"
+  echo "Captured frame at ${pos_sec}s"
+}
+
 cmd_apply() {
   local path
   path=$(resolve_local_target "${1:-}") || die "video not found: ${1:-<none>}"
@@ -374,6 +395,7 @@ Usage: wallreel <command> [args]
 Commands:
   set <youtube-url|file>   Download (if YouTube) and set as lock-screen video
   apply <file|id>          Apply an already saved video from lock-videos
+  capture-frame <file> <ms> Capture exact frame at <ms> as desktop wallpaper
   rename <file|id> <name>  Rename a saved video cleanly
   list | status [--json]   Show active lock video and saved wallpapers
   clear                    Clear lock video (use static wallpaper)
@@ -386,6 +408,7 @@ USAGE
 case "${1:-help}" in
   set) shift; cmd_set "${1:-}" "${2:-}" ;;
   apply) shift; cmd_apply "${1:-}" ;;
+  capture-frame) shift; cmd_capture_frame "${1:-}" "${2:-0}" ;;
   rename) shift; cmd_rename "${1:-}" "${2:-}" ;;
   list) cmd_status ;;
   status) shift; cmd_status "${1:-}" ;;

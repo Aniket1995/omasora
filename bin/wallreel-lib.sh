@@ -179,6 +179,34 @@ ensure_thumbnail() {
   [[ -s "$thumb" && ! -L "$thumb" ]] && printf '%s' "$thumb" || true
 }
 
+extract_and_apply_frame() {
+  local path="$1" pos_sec="${2:-0.5}"
+  [[ -f "$path" && ! -L "$path" ]] || return 1
+  command -v "$FFMPEG_CMD" >/dev/null 2>&1 || return 1
+  mkdir -p "$STATE_DIR" "$STATE_DIR/mac-lock-frames"
+  [[ ! -L "$STATE_DIR" && ! -L "$STATE_DIR/mac-lock-frames" ]] || return 1
+  local frames_dir="$STATE_DIR/mac-lock-frames"
+  local tmp_frame frame="$frames_dir/frame-$(date +%s%3N).png"
+  tmp_frame=$(mktemp --suffix=.png "$frames_dir/.frame.XXXXXX") || return 1
+  if run_with_timeout "$THUMB_TIMEOUT_SEC" "$FFMPEG_CMD" -y -loglevel error \
+      -ss "$pos_sec" -i "$path" -frames:v 1 -fs "$MAX_FRAME_BYTES" -f image2 "$tmp_frame" 2>/dev/null \
+      && [[ -s "$tmp_frame" && ! -L "$tmp_frame" ]] \
+      && (( $(file_size_bytes "$tmp_frame") <= MAX_FRAME_BYTES )) \
+      && [[ ! -L "$frame" ]]; then
+    chmod 0644 "$tmp_frame"
+    mv -f -- "$tmp_frame" "$frame"
+    find "$frames_dir" -maxdepth 1 -type f -name 'frame-*.png' ! -path "$frame" -delete 2>/dev/null || true
+    mkdir -p "$STATE_DIR/current"
+    ln -nsf "$frame" "$STATE_DIR/current/background"
+    if ! "$SHELL_CMD" background setInstant "$frame" >/dev/null 2>&1; then
+      command -v "$BG_SET_CMD" >/dev/null 2>&1 && "$BG_SET_CMD" "$frame" >/dev/null 2>&1 || true
+    fi
+    return 0
+  fi
+  rm -f -- "$tmp_frame"
+  return 1
+}
+
 apply_video_path() {
   local path="${1:-}"
   require_cmd "$SHELL_CMD"
@@ -203,27 +231,7 @@ apply_video_path() {
     write_json_atomic "$pos" "$payload" || die "refusing to overwrite unsafe state file: $pos"
   fi
 
-  if command -v "$FFMPEG_CMD" >/dev/null 2>&1; then
-    local frames_dir="$STATE_DIR/mac-lock-frames"
-    local tmp_frame frame="$frames_dir/frame-$(date +%s%3N).png"
-    tmp_frame=$(mktemp --suffix=.png "$frames_dir/.frame.XXXXXX") || tmp_frame=""
-    if [[ -n "$tmp_frame" ]] && run_with_timeout "$THUMB_TIMEOUT_SEC" "$FFMPEG_CMD" -y -loglevel error \
-        -ss 0.5 -i "$path" -frames:v 1 -fs "$MAX_FRAME_BYTES" -f image2 "$tmp_frame" 2>/dev/null \
-        && [[ -s "$tmp_frame" && ! -L "$tmp_frame" ]] \
-        && (( $(file_size_bytes "$tmp_frame") <= MAX_FRAME_BYTES )) \
-        && [[ ! -L "$frame" ]]; then
-      chmod 0644 "$tmp_frame"
-      mv -f -- "$tmp_frame" "$frame"
-      find "$frames_dir" -maxdepth 1 -type f -name 'frame-*.png' ! -path "$frame" -delete 2>/dev/null || true
-      mkdir -p "$STATE_DIR/current"
-      ln -nsf "$frame" "$STATE_DIR/current/background"
-      if ! "$SHELL_CMD" background setInstant "$frame" >/dev/null 2>&1; then
-        command -v "$BG_SET_CMD" >/dev/null 2>&1 && "$BG_SET_CMD" "$frame" >/dev/null 2>&1 || true
-      fi
-    else
-      [[ -n "$tmp_frame" ]] && rm -f -- "$tmp_frame"
-    fi
-  fi
+  extract_and_apply_frame "$path" "0.5" || true
 
   local set_out rc=0
   set_out=$("$SHELL_CMD" lock setVideo "$path" 2>&1) || rc=$?
