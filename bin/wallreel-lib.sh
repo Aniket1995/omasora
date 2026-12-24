@@ -231,10 +231,10 @@ apply_video_path() {
     die "requires Lock Screen Explorer plugin (omarchy-shell lock setVideo)"
   fi
 
-  if [[ -f "$DESIGNS_DIR/MacOS.qml" ]]; then
+  if [[ -f "$DESIGNS_DIR/OmaGlass.qml" ]]; then
     local cur_design
     cur_design=$("$SHELL_CMD" lock design 2>/dev/null || true)
-    [[ "$cur_design" != "my-macos" ]] && "$SHELL_CMD" lock setDesign my-macos >/dev/null 2>&1 || true
+    [[ "$cur_design" != "my-omaglass" ]] && "$SHELL_CMD" lock setDesign my-omaglass >/dev/null 2>&1 || true
   fi
   echo "Applied: $path"
 }

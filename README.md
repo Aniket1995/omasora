@@ -8,7 +8,7 @@ A lightweight **Omarchy Shell plugin** and terminal CLI for setting 4K YouTube o
 - **Bar Widget + Quick Panel:** Click the bar icon (`󰈰`), paste a YouTube URL, and press `Enter` to download (up to 4K `2160p` lossless stream-copy), extract a full-resolution desktop still frame, and apply it.
 - **Thumbnail Previews & Descriptive Names:** Shows a true aspect-ratio preview card and row thumbnails, automatically resolves YouTube video titles into readable filenames (`<title>--yt-<id>.mp4`), and lets you rename or delete clips with two-step confirmation (built-in symlinks are protected).
 - **Terminal CLI:** Run `bin/wallreel` directly from any shell without opening UI.
-- **Optional Frosted-Glass Lock Design:** Includes `designs/MacOS.qml` (`my-macos`), installed only on explicit user action (**Install macOS Lock** button or `bin/wallreel install-design`).
+- **Optional Frosted-Glass Lock Design (`Oma-Glass`):** Includes `designs/OmaGlass.qml` (registered as `my-omaglass` by Lock Screen Explorer), installed only on explicit user action (**Install Oma-Glass Lock** button or `bin/wallreel install-design`).
 
 ## macOS Live Wallpaper Gallery
 

@@ -4,7 +4,7 @@ Date: 2026-12-21
 
 ## Convert to Simple Omarchy Shell Plugin
 - [x] Remove C++/CMake desktop app scaffolding (`src/`, `CMakeLists.txt`, `share/`, `tests/*.cpp`)
-- [x] Create `manifest.json` (`io.github.aniket1995.wallreel`) and bundle `designs/MacOS.qml`
+- [x] Create `manifest.json` (`io.github.aniket1995.wallreel`) and bundle `designs/OmaGlass.qml`
 - [x] Implement `bin/wallreel` CLI (`set`, `apply`, `list`, `status --json`, `clear`, `delete`, `preview`, `install-design`) with strict input/path safety
 - [x] Build `BarWidget.qml` using `BarIconButton`, `KeyboardPanel`, `TextField`, `Button`, `Translations`, and plain-text safety
 - [x] Create `i18n/en.json` and `i18n/da.json` catalogs

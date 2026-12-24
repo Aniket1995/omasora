@@ -74,7 +74,7 @@ DesignBase {
           audioOutput: AudioOutput { muted: true }
           onErrorOccurred: function(error, errorString) {
             lock.videoFailed = true
-            console.warn("MacOS lock: cannot play", lock.videoUrl, errorString)
+            console.warn("Oma-Glass lock: cannot play", lock.videoUrl, errorString)
           }
         }
 

@@ -235,7 +235,7 @@ Panel {
           meta: root.activeVideo !== ""
             ? strings.t("panel.subtitle.active").arg(root.activeVideoName())
             : strings.t("panel.subtitle.static")
-          detail: root.lockDesign
+          detail: root.lockDesign === "my-omaglass" ? "Oma-Glass" : root.lockDesign
         }
 
         // Thumbnail preview card matching wallpaper aspect ratio (16:9 default)

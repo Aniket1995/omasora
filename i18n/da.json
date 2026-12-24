@@ -13,7 +13,7 @@
   "panel.deleteConfirm": "Bekræft",
   "panel.static": "Statisk baggrund",
   "panel.preview": "Låseskærmsvisning",
-  "panel.installDesign": "Installer macOS-lås",
+  "panel.installDesign": "Installer Oma-Glass-lås",
   "panel.hint.lockExplorer": "Installer Lock Screen Explorer (omarchy-shell lock setVideo) for at anvende låsevideoer.",
   "status.fetching": "Henter videoinfo…",
   "status.clipping": "Lang video — klipper 90s loop…",
@@ -23,7 +23,7 @@
   "status.applied": "Låseskærmsbaggrund opdateret",
   "status.cleared": "Låseskærmsvideo ryddet",
   "status.deleted": "Baggrund slettet",
-  "status.designInstalled": "macOS-låseskærmsdesign installeret",
+  "status.designInstalled": "Oma-Glass-låseskærmsdesign installeret",
   "status.cancelled": "Annulleret",
   "tooltip.idle": "Live Wallpapers — Indsæt YouTube-link til låsebaggrund",
   "tooltip.active": "Live Wallpapers — %1"
