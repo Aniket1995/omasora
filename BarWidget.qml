@@ -268,7 +268,7 @@ Panel {
           width: parent.width
           title: strings.t("panel.title")
           meta: root.activeVideo !== "" ? strings.t("panel.subtitle.active").arg(root.activeVideoName()) : strings.t("panel.subtitle.static")
-          detail: root.lockDesign === "my-omasora" ? "Oma-Sora" : root.lockDesign
+          detail: root.lockDesign === "my-omasora" ? "" : root.lockDesign
           iconComponent: Component {
             SoraIcon {
               id: headerIcon

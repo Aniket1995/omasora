@@ -442,7 +442,7 @@ cmd_install_design() {
   local dst="$DESIGNS_DIR/OmaSora.qml"
   [[ -L "$dst" ]] && die "refusing to overwrite symlink at $dst"
   cp -f -- "$src" "$dst"
-  echo "Installed Oma-Sora lock design to $dst"
+  echo "Installed OmaSora lock design to $dst"
 }
 
 usage() {

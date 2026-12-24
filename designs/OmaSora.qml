@@ -7,7 +7,7 @@ import qs.Commons
 import qs.Commons as Commons
 import "../plugins/io.github.sirjul1337.lock-explorer/designs"
 
-// Oma-Sora lock screen: smooth macOS-style video fade-in on lock, gentle
+// OmaSora lock screen: smooth macOS-style video fade-in on lock, gentle
 // playbackRate deceleration + chrome fade-out on unlock, GPU grabToImage()
 // frame handoff with automatic fast-JPEG ffmpeg fallback so the desktop
 // wallpaper matches the exact final frame with zero visible snap or flash.
@@ -195,7 +195,7 @@ DesignBase {
           }
           onErrorOccurred: function(error, errorString) {
             lock.videoFailed = true
-            console.warn("Oma-Sora lock: cannot play", lock.videoUrl, errorString)
+            console.warn("OmaSora lock: cannot play", lock.videoUrl, errorString)
           }
         }
 
