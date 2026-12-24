@@ -144,6 +144,17 @@ fi
 long_out=$("$ROOT/bin/wallreel" set "https://youtu.be/longvid99")
 assert_contains "$long_out" "PROGRESS 10 clipping" "long/huge video should auto-clip 90s loop"
 "$ROOT/bin/wallreel" delete "long-4k-anime-compilation--yt-longvid99.mp4" >/dev/null
+
+# Verify pre-download >300 MB warning (exit 3) + stale temp cleanup on retry.
+mkdir -p "$WALLREEL_VIDEOS_DIR/.wallreel.stale123"
+printf 'partial' > "$WALLREEL_VIDEOS_DIR/.wallreel.stale123/raw.mp4.part"
+warn_rc=0
+warn_out=$(WALLREEL_WARN_SIZE_BYTES=1000 "$ROOT/bin/wallreel" set "https://youtu.be/longvid99" 2>&1) || warn_rc=$?
+assert_eq "$warn_rc" "3" "should exit 3 with CONFIRM_LARGE when clip exceeds warn threshold"
+assert_contains "$warn_out" "CONFIRM_LARGE" "should print CONFIRM_LARGE line"
+[[ ! -e "$WALLREEL_VIDEOS_DIR/.wallreel.stale123" ]] || fail "retry/set must clean stale .wallreel.* temp dirs"
+WALLREEL_WARN_SIZE_BYTES=1000 "$ROOT/bin/wallreel" set "https://youtu.be/longvid99" --confirm-large >/dev/null
+"$ROOT/bin/wallreel" delete "long-4k-anime-compilation--yt-longvid99.mp4" >/dev/null
 "$ROOT/bin/wallreel" apply "$expected_file" >/dev/null
 assert_eq "$(cat "$WALLREEL_TEST_SHELL_STATE")" "$expected_file" "setVideo should receive mp4 path"
 jq -e '.video | endswith("yt-vid12345.mp4")' "$WALLREEL_STATE_DIR/mac-lock-video-pos.json" >/dev/null

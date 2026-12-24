@@ -28,6 +28,10 @@ Panel {
   property bool progressIndeterminate: false
   property string statusMessage: ""
   property string errorMessage: ""
+  property var lastFailedArgs: []
+  property var currentArgs: []
+  property string confirmLargeUrl: ""
+  property string confirmLargeSize: ""
   property string confirmDeleteFile: ""
   property string pendingStatusKey: ""
 
@@ -65,6 +69,9 @@ Panel {
     if (root.busy) return
     root.errorMessage = ""
     root.confirmDeleteFile = ""
+    root.confirmLargeUrl = ""
+    root.confirmLargeSize = ""
+    root.currentArgs = args.slice()
     root.pendingStatusKey = statusKey || ""
     root.statusMessage = statusKey ? strings.t(statusKey) : ""
     root.progressValue = 0
@@ -128,6 +135,14 @@ Panel {
     stdout: SplitParser {
       onRead: function(line) {
         const trimmed = String(line || "").trim()
+        if (trimmed.indexOf("CONFIRM_LARGE ") === 0) {
+          const m = trimmed.match(/^CONFIRM_LARGE\s+([0-9.]+\s+[A-Za-z]+)\s+(\S+)$/)
+          if (m) {
+            root.confirmLargeSize = m[1]
+            root.confirmLargeUrl = m[2]
+          }
+          return
+        }
         if (trimmed.indexOf("PROGRESS ") === 0) {
           const parts = trimmed.split(" ")
           const pct = parts.length > 1 ? (Number(parts[1]) || 0) : 0
@@ -157,11 +172,20 @@ Panel {
       root.progressIndeterminate = false
       root.progressPct = 0
       root.progressValue = 0
+      if (exitCode === 3 && root.confirmLargeUrl !== "") {
+        root.errorMessage = ""
+        root.statusMessage = ""
+        workProc.lastErr = ""
+        root.pendingStatusKey = ""
+        return
+      }
       if (exitCode !== 0) {
         root.errorMessage = root.safeText(workProc.lastErr || "Command failed").replace(/^wallreel:\s*/, "")
+        root.lastFailedArgs = root.currentArgs.length > 0 && root.currentArgs[0] === "set" ? root.currentArgs.slice() : []
         root.statusMessage = ""
       } else {
         root.errorMessage = ""
+        root.lastFailedArgs = []
         if (root.pendingStatusKey) root.statusMessage = strings.t(root.pendingStatusKey)
         if (panel.loadedContent && panel.loadedContent.urlField) panel.loadedContent.urlField.text = ""
       }
@@ -351,6 +375,19 @@ Panel {
           progressIndeterminate: root.progressIndeterminate
           statusMessage: root.statusMessage
           errorMessage: root.errorMessage
+          canRetry: root.lastFailedArgs.length > 0
+          confirmLarge: root.confirmLargeUrl !== ""
+          confirmLargeSize: root.confirmLargeSize
+          onRetryClicked: root.runCli(root.lastFailedArgs, "status.fetching")
+          onConfirmDownloadClicked: {
+            const url = root.confirmLargeUrl
+            root.runCli(["set", url, "--confirm-large"], "status.fetching")
+          }
+          onCancelConfirmClicked: {
+            root.confirmLargeUrl = ""
+            root.confirmLargeSize = ""
+            root.statusMessage = strings.t("status.cancelled")
+          }
         }
 
         // Lock Explorer prerequisite hint

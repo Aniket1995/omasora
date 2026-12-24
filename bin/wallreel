@@ -19,9 +19,18 @@ OEMBED_BASE="${WALLREEL_OEMBED_URL:-https://www.youtube.com/oembed}"
 
 source "$SCRIPT_DIR/wallreel-lib.sh"
 
+cleanup_stale_temps() {
+  [[ -d "$VIDEOS_DIR" && ! -L "$VIDEOS_DIR" ]] || return 0
+  find "$VIDEOS_DIR" -maxdepth 1 -type d -name '.wallreel.*' -exec rm -rf -- {} + 2>/dev/null || true
+  find "$VIDEOS_DIR" -maxdepth 1 -type f -name '.copy.*' -delete 2>/dev/null || true
+}
+
 cmd_set() {
   local input="${1:-}"
-  [[ -n "$input" ]] || die "usage: wallreel set <youtube-url|local-file>"
+  local confirm_large=0
+  [[ "${2:-}" == "--confirm-large" ]] && confirm_large=1
+  [[ -n "$input" ]] || die "usage: wallreel set <youtube-url|local-file> [--confirm-large]"
+  cleanup_stale_temps
 
   if [[ -f "$input" ]]; then
     [[ ! -L "$input" ]] || die "refusing to copy symlink: $input"
@@ -101,26 +110,41 @@ cmd_set() {
   refuse_symlink "$VIDEOS_DIR"
   refuse_symlink "$out_file"
 
+  local warn_bytes="${WALLREEL_WARN_SIZE_BYTES:-314572800}" # 300 MiB
+  local -a extra_ytdlp_args=()
+  local clip_sec="${WALLREEL_CLIP_SEC:-90}"
+  local effective_est="$est_bytes"
+  local will_clip=0
+  if (( duration_sec > MAX_DURATION_SEC || est_bytes > MAX_DOWNLOAD_BYTES )); then
+    will_clip=1
+    extra_ytdlp_args+=(--download-sections "*0-${clip_sec}")
+    if (( duration_sec > 0 && est_bytes > 0 )); then
+      effective_est=$(( est_bytes * clip_sec / duration_sec ))
+      if (( effective_est > MAX_DOWNLOAD_BYTES )); then
+        extra_ytdlp_args+=(-f "bv*[height<=1440]/b[height<=1440]/bv*[height<=1080]/b")
+        effective_est=$(( effective_est / 2 ))
+      fi
+    fi
+  else
+    extra_ytdlp_args+=(--max-filesize "$MAX_DOWNLOAD_BYTES")
+  fi
+
+  # Warn before downloading anything estimated above 300 MiB unless confirmed.
+  if (( ! confirm_large && effective_est > warn_bytes )); then
+    local est_label
+    est_label=$(format_size "$effective_est")
+    echo "CONFIRM_LARGE ${est_label} ${url}"
+    return 3
+  fi
+
   # Keep temp directory beside destination so final mv is atomic on same filesystem.
   local tmp_dir
   tmp_dir=$(mktemp -d "$VIDEOS_DIR/.wallreel.XXXXXX")
-  trap 'rm -rf -- "$tmp_dir"' RETURN
+  trap 'rm -rf -- "${tmp_dir:-}"' RETURN EXIT INT TERM
 
-  # For very long or huge videos (e.g. 40+ min 4K compilations), grab just a
-  # crisp bounded wallpaper loop so it fits comfortably under disk/time limits.
-  local -a extra_ytdlp_args=()
-  local clip_sec="${WALLREEL_CLIP_SEC:-90}"
-  if (( duration_sec > MAX_DURATION_SEC || est_bytes > MAX_DOWNLOAD_BYTES )); then
-    extra_ytdlp_args+=(--download-sections "*0-${clip_sec}")
-    if (( duration_sec > 0 && est_bytes > 0 )); then
-      local est_clip=$(( est_bytes * clip_sec / duration_sec ))
-      if (( est_clip > MAX_DOWNLOAD_BYTES )); then
-        extra_ytdlp_args+=(-f "bv*[height<=1440]/b[height<=1440]/bv*[height<=1080]/b")
-      fi
-    fi
+  if (( will_clip )); then
     echo "PROGRESS 10 clipping"
   else
-    extra_ytdlp_args+=(--max-filesize "$MAX_DOWNLOAD_BYTES")
     echo "PROGRESS 10 downloading"
   fi
 
@@ -360,7 +384,7 @@ USAGE
 }
 
 case "${1:-help}" in
-  set) shift; cmd_set "${1:-}" ;;
+  set) shift; cmd_set "${1:-}" "${2:-}" ;;
   apply) shift; cmd_apply "${1:-}" ;;
   rename) shift; cmd_rename "${1:-}" "${2:-}" ;;
   list) cmd_status ;;
