@@ -10,6 +10,23 @@ A lightweight **Omarchy Shell plugin** and terminal CLI for setting 4K YouTube o
 - **Terminal CLI:** Run `bin/wallreel` directly from any shell without opening UI.
 - **Optional Frosted-Glass Lock Design:** Includes `designs/MacOS.qml` (`my-macos`), installed only on explicit user action (**Install macOS Lock** button or `bin/wallreel install-design`).
 
+## Optional Frosted-Glass Lock Design
+Includes `designs/MacOS.qml` (`my-macos`), installed only on explicit user action (**Install macOS Lock** button or `bin/wallreel install-design`).
+
+## macOS Live Wallpaper Gallery
+
+Sample stills from macOS Tahoe & Sonoma live wallpapers tested with Wallreel:
+
+| Himalayas Peak (Tahoe) | Tahoe Day (Tahoe) | Tea Gardens (Tahoe) |
+|---|---|---|
+| ![Himalayas Peak](screenshots/macos-tahoe-himalayas.jpg) | ![Tahoe Day](screenshots/macos-tahoe-lake.jpg) | ![Tea Gardens](screenshots/macos-tahoe-tea.jpg) |
+
+| Goa Beaches (Tahoe) | Dolphins 4K (Sonoma) | Palau Jellies (Sonoma) |
+|---|---|---|
+| ![Goa Beaches](screenshots/macos-tahoe-goa-beaches.jpg) | ![Dolphins 4K](screenshots/macos-sonoma-dolphins.jpg) | ![Palau Jellies](screenshots/macos-sonoma-palau-jellies.jpg) |
+
+*(Screenshots are shown for preview only; videos are downloaded locally by the user via YouTube URL or local file.)*
+
 ## Install
 
 ```sh
