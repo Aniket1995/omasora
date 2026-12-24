@@ -2,6 +2,8 @@
 
 ![Live Lockscreen panel preview](preview.png)
 
+**[Watch 50s demo video](screenshots/demo.mp4)** — copy a YouTube URL, apply in OmaSora, see the matching static desktop frame, lock, and unlock.
+
 Video wallpapers for your **lock screen** with a matching **static still frame on your desktop** — just like macOS, with zero background video CPU on your desktop.
 
 ### How it works
