@@ -217,8 +217,10 @@ Panel {
     iconComponent: Component {
       SoraIcon {
         looping: root.busy
+        error: root.errorMessage !== "" && !root.busy
         ink: button.foreground
         accent: Commons.Color.accent
+        errorColor: Commons.Color.urgent
       }
     }
     tooltipText: root.activeVideo !== ""
@@ -270,8 +272,10 @@ Panel {
               id: headerIcon
               width: Style.space(34); height: Style.space(34)
               looping: root.busy
+              error: root.errorMessage !== "" && !root.busy
               ink: Commons.Color.popups.text
               accent: Commons.Color.accent
+              errorColor: Commons.Color.urgent
               Component.onCompleted: if (root.opened) Qt.callLater(playOnce)
               Connections {
                 target: root

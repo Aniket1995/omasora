@@ -12,8 +12,10 @@ Item {
 
   property bool looping: false
   property bool playingOnce: false
+  property bool error: false
   property color ink: Commons.Color.foreground
   property color accent: Commons.Color.accent
+  property color errorColor: Commons.Color.urgent
 
   implicitWidth: Style.bar.iconCanvas
   implicitHeight: Style.bar.iconCanvas
@@ -79,6 +81,7 @@ Item {
   onActiveMixChanged: canvas.requestPaint()
   onInkChanged: canvas.requestPaint()
   onAccentChanged: canvas.requestPaint()
+  onErrorChanged: canvas.requestPaint()
   onWidthChanged: canvas.requestPaint()
   onHeightChanged: canvas.requestPaint()
 
@@ -125,7 +128,9 @@ Item {
       const rad = s * 0.16
 
       const mix = root.activeMix
-      const frameColor = lerpColor(root.ink, root.accent, mix)
+      const frameColor = root.error && !root.looping
+        ? root.errorColor
+        : lerpColor(root.ink, root.accent, mix)
 
       ctx.save()
       roundedRect(ctx, fx, fy, fw, fh, rad)
