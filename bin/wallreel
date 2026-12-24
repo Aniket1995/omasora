@@ -183,10 +183,10 @@ cmd_set() {
   local codec
   codec=$(run_with_timeout "$FFPROBE_TIMEOUT_SEC" "$FFPROBE_CMD" -v error -select_streams v:0 -show_entries stream=codec_name -of default=nw=1:nk=1 "$raw_file" 2>/dev/null | head -n 1 || true)
   if [[ "$codec" == "h264" || "$codec" == "hevc" || "$codec" == "vp9" || "$codec" == "av1" ]]; then
-    run_with_timeout "$FFMPEG_TIMEOUT_SEC" "$FFMPEG_CMD" -y -loglevel error -i "$raw_file" -t "$MAX_DURATION_SEC" -c:v copy -an -metadata "title=$title" -movflags +faststart -fs "$MAX_OUTPUT_BYTES" "$tmp_dir/out.mp4" \
+    run_with_timeout "$FFMPEG_TIMEOUT_SEC" "$FFMPEG_CMD" -nostdin -y -loglevel error -i "$raw_file" -t "$MAX_DURATION_SEC" -c:v copy -an -metadata "title=$title" -movflags +faststart -fs "$MAX_OUTPUT_BYTES" "$tmp_dir/out.mp4" \
       || die "media remux failed or timed out"
   else
-    run_with_timeout "$FFMPEG_TIMEOUT_SEC" "$FFMPEG_CMD" -y -loglevel error -i "$raw_file" -t "$MAX_DURATION_SEC" -c:v libx264 -preset slow -crf 14 -pix_fmt yuv420p -an -metadata "title=$title" -movflags +faststart -fs "$MAX_OUTPUT_BYTES" "$tmp_dir/out.mp4" \
+    run_with_timeout "$FFMPEG_TIMEOUT_SEC" "$FFMPEG_CMD" -nostdin -y -loglevel error -i "$raw_file" -t "$MAX_DURATION_SEC" -c:v libx264 -preset slow -crf 14 -pix_fmt yuv420p -an -metadata "title=$title" -movflags +faststart -fs "$MAX_OUTPUT_BYTES" "$tmp_dir/out.mp4" \
       || die "media transcode failed or timed out"
   fi
   [[ -s "$tmp_dir/out.mp4" && ! -L "$tmp_dir/out.mp4" ]] || die "optimized video output is missing or empty"

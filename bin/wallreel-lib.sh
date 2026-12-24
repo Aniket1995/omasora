@@ -166,8 +166,8 @@ ensure_thumbnail() {
   if [[ ! -s "$thumb" ]] && command -v "$FFMPEG_CMD" >/dev/null 2>&1; then
     local tmp
     tmp=$(mktemp --suffix=.jpg "$CACHE_DIR/.thumb.XXXXXX") || return 0
-    if run_with_timeout "$THUMB_TIMEOUT_SEC" "$FFMPEG_CMD" -y -loglevel error -ss 1.0 -i "$video_path" \
-        -frames:v 1 -vf "scale=320:-2" -q:v 4 -fs "$MAX_THUMB_BYTES" -f image2 "$tmp" 2>/dev/null \
+    if run_with_timeout "$THUMB_TIMEOUT_SEC" "$FFMPEG_CMD" -nostdin -y -loglevel error -ss 1.0 -i "$video_path" \
+        -frames:v 1 -update 1 -vf "scale=320:-2" -q:v 4 -fs "$MAX_THUMB_BYTES" -f image2 "$tmp" 2>/dev/null \
         && [[ -s "$tmp" && ! -L "$tmp" ]] \
         && (( $(file_size_bytes "$tmp") <= MAX_THUMB_BYTES )); then
       chmod 0644 "$tmp"
@@ -188,8 +188,8 @@ extract_and_apply_frame() {
   local frames_dir="$STATE_DIR/mac-lock-frames"
   local tmp_frame frame="$frames_dir/frame-$(date +%s%3N).png"
   tmp_frame=$(mktemp --suffix=.png "$frames_dir/.frame.XXXXXX") || return 1
-  if run_with_timeout "$THUMB_TIMEOUT_SEC" "$FFMPEG_CMD" -y -loglevel error \
-      -ss "$pos_sec" -i "$path" -frames:v 1 -fs "$MAX_FRAME_BYTES" -f image2 "$tmp_frame" 2>/dev/null \
+  if run_with_timeout "$THUMB_TIMEOUT_SEC" "$FFMPEG_CMD" -nostdin -y -loglevel error \
+      -ss "$pos_sec" -i "$path" -frames:v 1 -update 1 -fs "$MAX_FRAME_BYTES" -f image2 "$tmp_frame" 2>/dev/null \
       && [[ -s "$tmp_frame" && ! -L "$tmp_frame" ]] \
       && (( $(file_size_bytes "$tmp_frame") <= MAX_FRAME_BYTES )) \
       && [[ ! -L "$frame" ]]; then
