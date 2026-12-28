@@ -62,6 +62,7 @@ if [[ " $* " != *"height<=2160"* ]]; then
 fi
 if [[ " $* " == *"longvid99"* ]]; then
   [[ " $* " == *"--download-sections *0-90"* ]] || { echo "missing --download-sections for long video" >&2; exit 1; }
+  [[ " $* " == *"--downloader-args ffmpeg_o:-fs "* ]] || { echo "missing ffmpeg_o:-fs ceiling for clipped download" >&2; exit 1; }
 else
   [[ " $* " == *"--max-filesize"* ]] || { echo "missing --max-filesize bound" >&2; exit 1; }
 fi
@@ -191,6 +192,48 @@ EOF
 chmod +x "$TMP/bin/yt-dlp-grow"
 grow_out=$(OMASORA_YTDLP="$TMP/bin/yt-dlp-grow" OMASORA_MAX_DOWNLOAD_BYTES=16384 "$ROOT/bin/omasora" set "https://youtu.be/grow99999" --confirm-large 2>&1 || true)
 assert_contains "$grow_out" "exceeded" "clipped transfer exceeding byte ceiling must be aborted mid-transfer"
+
+# Verify dir_size_bytes fails closed on missing dir and failing du.
+if (source "$ROOT/bin/omasora-lib.sh"; dir_size_bytes "$TMP/does-not-exist" >/dev/null 2>&1); then
+  fail "dir_size_bytes must return non-zero for missing directory"
+fi
+mkdir -p "$TMP/fake-du-bin" "$TMP/watch-fail"
+cat > "$TMP/fake-du-bin/du" <<'EOF'
+#!/bin/bash
+exit 1
+EOF
+chmod +x "$TMP/fake-du-bin/du"
+if (PATH="$TMP/fake-du-bin:$PATH"; source "$ROOT/bin/omasora-lib.sh"; dir_size_bytes "$TMP/watch-fail" >/dev/null 2>&1); then
+  fail "dir_size_bytes must fail closed when du exits non-zero"
+fi
+fail_rc=0
+(PATH="$TMP/fake-du-bin:$PATH"; source "$ROOT/bin/omasora-lib.sh"; run_bounded_download "$TMP/watch-fail" 16384 5 sleep 5) || fail_rc=$?
+assert_eq "$fail_rc" "126" "run_bounded_download must abort with 126 when dir size check fails"
+# Verify kernel RLIMIT_FSIZE stops a burst write synchronously at <= max_bytes.
+mkdir -p "$TMP/watch-rlimit"
+rlimit_rc=0
+(source "$ROOT/bin/omasora-lib.sh"; run_bounded_download "$TMP/watch-rlimit" 16384 5 bash -c 'head -c 65536 /dev/zero > "$1/burst.bin"' _ "$TMP/watch-rlimit" 2>/dev/null) || rlimit_rc=$?
+assert_eq "$rlimit_rc" "125" "run_bounded_download must return 125 when kernel RLIMIT_FSIZE hits"
+burst_sz=$(stat -c%s "$TMP/watch-rlimit/burst.bin" 2>/dev/null || echo 999999)
+(( burst_sz <= 16384 )) || fail "burst write exceeded RLIMIT_FSIZE (got $burst_sz bytes)"
+
+# Verify multi-file aggregate size exceeding max_bytes is also aborted (each file < max_bytes).
+mkdir -p "$TMP/watch-multi"
+multi_rc=0
+(source "$ROOT/bin/omasora-lib.sh"; run_bounded_download "$TMP/watch-multi" 16384 5 bash -c 'head -c 10000 /dev/zero > "$1/a.bin"; head -c 10000 /dev/zero > "$1/b.bin"; sleep 5' _ "$TMP/watch-multi") || multi_rc=$?
+assert_eq "$multi_rc" "125" "run_bounded_download must abort when aggregate directory bytes reach limit"
+
+# Verify missing flock fails closed without deleting active temp dirs.
+mkdir -p "$TMP/no-flock-bin" "$OMASORA_VIDEOS_DIR/.omasora.noflock"
+for cmd in bash dirname realpath mkdir rm find stat mktemp cat printf tr sed cut awk chmod mv ln; do
+  p=$(command -v "$cmd" || true)
+  [[ -n "$p" ]] && ln -sf "$p" "$TMP/no-flock-bin/$cmd"
+done
+printf 'keep' > "$OMASORA_VIDEOS_DIR/.omasora.noflock/raw.mp4.part"
+noflock_out=$(PATH="$TMP/no-flock-bin" "$ROOT/bin/omasora" set "$TMP/small.mp4" 2>&1 || true)
+assert_contains "$noflock_out" "missing required tool: flock" "set must fail closed when flock is missing"
+[[ -f "$OMASORA_VIDEOS_DIR/.omasora.noflock/raw.mp4.part" ]] || fail "missing flock must not trigger temp cleanup"
+rm -rf "$OMASORA_VIDEOS_DIR/.omasora.noflock"
 
 # Verify concurrent set is blocked by flock and leaves active temp dir intact.
 mkdir -p "$OMASORA_VIDEOS_DIR/.omasora.active"

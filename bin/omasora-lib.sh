@@ -19,49 +19,79 @@ die() {
 
 dir_size_bytes() {
   local dir="$1"
-  [[ -d "$dir" ]] || { echo 0; return 0; }
-  du -sb "$dir" 2>/dev/null | awk '{ print $1 }' || echo 0
+  [[ -d "$dir" ]] || return 1
+  local du_out sz
+  du_out=$(du -sb -- "$dir" 2>/dev/null) || return 1
+  sz="${du_out%%[[:space:]]*}"
+  [[ "$sz" =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' "$sz"
 }
 
-# Run a download command inside its own process group with both a wall-clock
-# deadline and a live byte ceiling polled every 0.5s. Enforces byte limits on
-# clipped (--download-sections) transfers as well as normal transfers.
+# Run a download command inside its own process group with:
+# 1) kernel-enforced RLIMIT_FSIZE (prlimit --fsize, falling back to ulimit -f)
+#    to stop runaway single-file writes synchronously,
+# 2) a fail-closed total-directory byte ceiling polled every 0.1s (never treats
+#    du errors as 0), and
+# 3) immediate SIGKILL on breach, measurement failure, or timeout (no grace window).
 run_bounded_download() {
   local watch_dir="$1" max_bytes="$2" max_secs="$3"; shift 3
-  local exceeded_flag="$watch_dir/.size_exceeded"
-  local timed_out_flag="$watch_dir/.timed_out"
-  rm -f -- "$exceeded_flag" "$timed_out_flag"
+  [[ "$max_bytes" =~ ^[0-9]+$ && "$max_secs" =~ ^[0-9]+$ ]] || return 126
+  (( max_bytes > 0 && max_secs > 0 )) || return 126
 
-  local start_ts
+  local start_ts dl_pid
   start_ts=$(date +%s)
-  setsid "$@" &
-  local dl_pid=$!
+  if command -v prlimit >/dev/null 2>&1; then
+    setsid prlimit --fsize="$max_bytes" -- "$@" &
+    dl_pid=$!
+  else
+    local max_blocks=$(( max_bytes / 512 ))
+    (( max_blocks > 0 )) || return 126
+    setsid bash -c 'ulimit -f "$1" && shift && exec "$@"' _ "$max_blocks" "$@" &
+    dl_pid=$!
+  fi
 
+  local abort_reason=""
   while kill -0 "$dl_pid" 2>/dev/null; do
     local sz elapsed
-    sz=$(dir_size_bytes "$watch_dir")
+    if ! sz=$(dir_size_bytes "$watch_dir") || [[ ! "$sz" =~ ^[0-9]+$ ]]; then
+      abort_reason="size_error"
+      kill -KILL -- "-$dl_pid" 2>/dev/null || kill -KILL "$dl_pid" 2>/dev/null || true
+      break
+    fi
     elapsed=$(( $(date +%s) - start_ts ))
-    if (( sz > max_bytes )); then
-      printf '1\n' > "$exceeded_flag"
-      kill -TERM -- "-$dl_pid" 2>/dev/null || kill -TERM "$dl_pid" 2>/dev/null || true
-      sleep 1
+    if (( sz >= max_bytes )); then
+      abort_reason="exceeded"
       kill -KILL -- "-$dl_pid" 2>/dev/null || kill -KILL "$dl_pid" 2>/dev/null || true
       break
     fi
     if (( elapsed >= max_secs )); then
-      printf '1\n' > "$timed_out_flag"
-      kill -TERM -- "-$dl_pid" 2>/dev/null || kill -TERM "$dl_pid" 2>/dev/null || true
-      sleep 1
+      abort_reason="timeout"
       kill -KILL -- "-$dl_pid" 2>/dev/null || kill -KILL "$dl_pid" 2>/dev/null || true
       break
     fi
-    sleep 0.5
+    sleep 0.1
   done
 
   local rc=0
   wait "$dl_pid" 2>/dev/null || rc=$?
-  [[ -f "$exceeded_flag" ]] && return 125
-  [[ -f "$timed_out_flag" ]] && return 124
+  # Reap any remaining descendant processes in the session group on abort.
+  if [[ -n "$abort_reason" ]]; then
+    kill -KILL -- "-$dl_pid" 2>/dev/null || true
+    [[ "$abort_reason" == "size_error" ]] && return 126
+    [[ "$abort_reason" == "exceeded" ]] && return 125
+    [[ "$abort_reason" == "timeout" ]] && return 124
+  fi
+  # SIGXFSZ (128 + 25 = 153) from kernel RLIMIT_FSIZE.
+  (( rc == 153 )) && return 125
+
+  # Final fail-closed check catches fast writers that exited before a poll tick.
+  local final_sz
+  if ! final_sz=$(dir_size_bytes "$watch_dir") || [[ ! "$final_sz" =~ ^[0-9]+$ ]]; then
+    return 126
+  fi
+  if (( final_sz >= max_bytes )); then
+    return 125
+  fi
   return "$rc"
 }
 
