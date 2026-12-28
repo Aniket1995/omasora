@@ -223,6 +223,18 @@ multi_rc=0
 (source "$ROOT/bin/omasora-lib.sh"; run_bounded_download "$TMP/watch-multi" 16384 5 bash -c 'head -c 10000 /dev/zero > "$1/a.bin"; head -c 10000 /dev/zero > "$1/b.bin"; sleep 5' _ "$TMP/watch-multi") || multi_rc=$?
 assert_eq "$multi_rc" "125" "run_bounded_download must abort when aggregate directory bytes reach limit"
 
+# Verify ulimit -f fallback (when prlimit is absent) uses 1024-byte bash blocks.
+mkdir -p "$TMP/no-prlimit-bin" "$TMP/watch-ulimit"
+for cmd in bash setsid date sleep kill du stat head cat dirname mktemp rm awk; do
+  p=$(command -v "$cmd" || true)
+  [[ -n "$p" ]] && ln -sf "$p" "$TMP/no-prlimit-bin/$cmd"
+done
+ulimit_rc=0
+(PATH="$TMP/no-prlimit-bin"; source "$ROOT/bin/omasora-lib.sh"; run_bounded_download "$TMP/watch-ulimit" 16384 5 bash -c 'head -c 65536 /dev/zero > "$1/u.bin"' _ "$TMP/watch-ulimit" 2>/dev/null) || ulimit_rc=$?
+assert_eq "$ulimit_rc" "125" "ulimit -f fallback must return 125 when burst hits limit"
+ulimit_sz=$(stat -c%s "$TMP/watch-ulimit/u.bin" 2>/dev/null || echo 999999)
+(( ulimit_sz <= 16384 )) || fail "ulimit -f fallback exceeded byte limit (got $ulimit_sz bytes)"
+
 # Verify missing flock fails closed without deleting active temp dirs.
 mkdir -p "$TMP/no-flock-bin" "$OMASORA_VIDEOS_DIR/.omasora.noflock"
 for cmd in bash dirname realpath mkdir rm find stat mktemp cat printf tr sed cut awk chmod mv ln; do

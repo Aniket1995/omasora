@@ -44,9 +44,10 @@ run_bounded_download() {
     setsid prlimit --fsize="$max_bytes" -- "$@" &
     dl_pid=$!
   else
-    local max_blocks=$(( max_bytes / 512 ))
-    (( max_blocks > 0 )) || return 126
-    setsid bash -c 'ulimit -f "$1" && shift && exec "$@"' _ "$max_blocks" "$@" &
+    # Bash's builtin `ulimit -f` counts 1024-byte blocks (unlike POSIX 512-byte).
+    local max_kb=$(( max_bytes / 1024 ))
+    (( max_kb > 0 )) || return 126
+    setsid bash -c 'ulimit -f "$1" && shift && exec "$@"' _ "$max_kb" "$@" &
     dl_pid=$!
   fi
 
