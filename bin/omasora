@@ -174,7 +174,6 @@ cmd_set() {
   else
     dl_cmd=(run_bounded_stream_download "$tmp_dir" "$tmp_dir/raw.mp4" "$MAX_DOWNLOAD_BYTES" "$DOWNLOAD_TIMEOUT_SEC"
       "$YTDLP_CMD" --no-playlist --newline --progress --concurrent-fragments 1 --socket-timeout 20
-      --paths "$tmp_dir"
       -f "bv*[height<=2160]/b[height<=2160]/bv*/b" -S "res:2160,fps,vbr"
       "${extra_ytdlp_args[@]}" -o - -- "$url")
   fi
@@ -188,7 +187,7 @@ cmd_set() {
         echo "PROGRESS $pct downloading"
       fi
     fi
-  done < <("${dl_cmd[@]}" 2>&1 || { rc_dl=$?; printf 'YTDLP_EXIT_ERR:%d\n' "$rc_dl"; })
+  done < <("${dl_cmd[@]}" 2>&1 || { rc_dl=$?; printf '\nYTDLP_EXIT_ERR:%d\n' "$rc_dl"; })
 
   if [[ "$last_line" == YTDLP_EXIT_ERR:* ]]; then
     local code="${last_line#YTDLP_EXIT_ERR:}"

@@ -249,11 +249,52 @@ bash -ec "source '$ROOT/bin/omasora-lib.sh'; run_bounded_stream_download '$TMP/w
 assert_eq "$stream_sete_rc" "125" "run_bounded_stream_download must return 125 under set -e"
 [[ ! -e "$TMP/watch-stream/sete.mp4" ]] || fail "run_bounded_stream_download must delete overflow output even under set -e"
 
-# Verify free-space preflight fails closed with 127 when reserve exceeds available disk.
+# Verify free-space preflight fails closed with 127 when reserve exceeds available disk or overflows int64.
 mkdir -p "$TMP/watch-space"
 space_rc=0
 (OMASORA_MIN_FREE_BYTES=9999999999999999 source "$ROOT/bin/omasora-lib.sh"; run_bounded_download "$TMP/watch-space" 16384 5 true) || space_rc=$?
 assert_eq "$space_rc" "127" "run_bounded_download must return 127 when free disk space is insufficient"
+
+overflow_space_rc=0
+(OMASORA_MIN_FREE_BYTES=9223372036854775807 source "$ROOT/bin/omasora-lib.sh"; check_free_space "$TMP/watch-space" 16384) || overflow_space_rc=$?
+assert_eq "$overflow_space_rc" "1" "check_free_space must not wrap negative on INT64_MAX reserve"
+
+# Verify failing stat in run_bounded_stream_download fails closed with 126 and deletes output.
+mkdir -p "$TMP/fake-stat-bin"
+cat > "$TMP/fake-stat-bin/stat" <<'EOF'
+#!/bin/bash
+exit 1
+EOF
+chmod +x "$TMP/fake-stat-bin/stat"
+stat_fail_rc=0
+(PATH="$TMP/fake-stat-bin:$PATH"; source "$ROOT/bin/omasora-lib.sh"; run_bounded_stream_download "$TMP/watch-stream" "$TMP/watch-stream/badstat.mp4" 1000 5 bash -c 'head -c 1000 /dev/zero') || stat_fail_rc=$?
+assert_eq "$stat_fail_rc" "126" "run_bounded_stream_download must return 126 when stat fails"
+[[ ! -e "$TMP/watch-stream/badstat.mp4" ]] || fail "run_bounded_stream_download must delete output when stat fails"
+
+# Verify aborted clipped download without trailing newline never invokes ffmpeg.
+cat > "$TMP/bin/yt-dlp-nonl" <<'EOF'
+#!/bin/bash
+if [[ " $* " == *" --print "* ]]; then
+  echo "nonl12345"
+  echo "No Newline Err"
+  echo "2495"
+  echo "1000000"
+  exit 0
+fi
+out=""
+for ((i=1; i<=$#; i++)); do
+  if [[ "${!i}" == "-o" ]]; then j=$((i+1)); out="${!j}"; fi
+done
+printf 'partial' > "${out/%(ext)s/mp4}.part"
+printf 'no-trailing-newline' >&2
+exit 1
+EOF
+chmod +x "$TMP/bin/yt-dlp-nonl"
+nonl_out=$(OMASORA_YTDLP="$TMP/bin/yt-dlp-nonl" "$ROOT/bin/omasora" set "https://youtu.be/nonl12345" --confirm-large 2>&1 || true)
+assert_contains "$nonl_out" "download failed" "aborted clipped download without trailing newline must fail before ffmpeg"
+if printf '%s\n' "$nonl_out" | grep -q "PROGRESS 92 optimizing"; then
+  fail "aborted clipped download without trailing newline must not reach ffmpeg"
+fi
 
 # Verify ulimit -f fallback (when prlimit is absent) uses 1024-byte bash blocks.
 mkdir -p "$TMP/no-prlimit-bin" "$TMP/watch-ulimit"

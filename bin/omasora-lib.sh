@@ -35,7 +35,8 @@ check_free_space() {
   local avail
   avail=$(df -PB1 -- "$dir" 2>/dev/null | awk 'NR==2 {print $4}') || return 1
   [[ "$avail" =~ ^[0-9]+$ ]] || return 1
-  (( avail >= required_bytes + reserve ))
+  # Subtract rather than add to prevent signed 64-bit overflow on huge inputs.
+  (( avail >= reserve && avail - reserve >= required_bytes ))
 }
 
 # Run a download command inside its own process group with:
@@ -132,7 +133,10 @@ run_bounded_stream_download() {
   # Even if the writer exited 0 or SIGPIPE, reject and remove any oversized or failed output.
   if [[ -f "$dest_file" ]]; then
     local out_sz
-    out_sz=$(stat -c%s "$dest_file" 2>/dev/null || echo 0)
+    if ! out_sz=$(stat -c%s "$dest_file" 2>/dev/null) || [[ ! "$out_sz" =~ ^[0-9]+$ ]]; then
+      rm -f -- "$dest_file"
+      return 126
+    fi
     if (( out_sz >= max_bytes )); then
       rm -f -- "$dest_file"
       return 125
