@@ -59,7 +59,9 @@ run_bounded_download() {
     dl_pid=$!
   else
     # Bash's builtin `ulimit -f` counts 1024-byte blocks (unlike POSIX 512-byte).
-    local max_kb=$(( max_bytes / 1024 ))
+    # Round up so valid files under a non-1024-aligned max_bytes are never silently truncated;
+    # the watchdog and final size check still reject any file >= max_bytes with rc 125.
+    local max_kb=$(( (max_bytes + 1023) / 1024 ))
     (( max_kb > 0 )) || return 126
     setsid bash -c 'ulimit -f "$1" && shift && exec "$@"' _ "$max_kb" "$@" &
     dl_pid=$!
@@ -120,14 +122,14 @@ run_bounded_stream_download() {
   check_free_space "$watch_dir" "$max_bytes" || return 127
 
   local cap=$(( max_bytes + 1 ))
+  local rc=0
   run_bounded_download "$watch_dir" "$cap" "$max_secs" bash -c '
     dest="$1"; cap="$2"; shift 2
     "$@" | head -c "$cap" > "$dest"
     dl_rc="${PIPESTATUS[0]}"
     exit "$dl_rc"
-  ' _ "$dest_file" "$cap" "$@"
-  local rc=$?
-  # Even if the writer exited 0 or SIGPIPE, reject and remove any oversized output.
+  ' _ "$dest_file" "$cap" "$@" || rc=$?
+  # Even if the writer exited 0 or SIGPIPE, reject and remove any oversized or failed output.
   if [[ -f "$dest_file" ]]; then
     local out_sz
     out_sz=$(stat -c%s "$dest_file" 2>/dev/null || echo 0)
@@ -136,7 +138,11 @@ run_bounded_stream_download() {
       return 125
     fi
   fi
-  return "$rc"
+  if (( rc != 0 )); then
+    rm -f -- "$dest_file"
+    return "$rc"
+  fi
+  return 0
 }
 
 require_cmd() {

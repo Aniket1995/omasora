@@ -148,6 +148,10 @@ cmd_set() {
     return 3
   fi
 
+  # Ensure room for both raw download and remuxed output plus MIN_FREE_BYTES reserve.
+  check_free_space "$VIDEOS_DIR" "$(( MAX_DOWNLOAD_BYTES + MAX_OUTPUT_BYTES ))" \
+    || die "download aborted: insufficient free disk space"
+
   # Keep temp directory beside destination so final mv is atomic on same filesystem.
   local tmp_dir
   tmp_dir=$(mktemp -d "$VIDEOS_DIR/.omasora.XXXXXX")

@@ -238,6 +238,17 @@ stream_rc=0
 assert_eq "$stream_rc" "125" "run_bounded_stream_download must return 125 on oversized stdout"
 [[ ! -e "$TMP/watch-stream/raw.mp4" ]] || fail "run_bounded_stream_download must delete oversized raw.mp4"
 
+# Verify run_bounded_stream_download cleans up partial output on writer error and under set -e.
+stream_err_rc=0
+(source "$ROOT/bin/omasora-lib.sh"; run_bounded_stream_download "$TMP/watch-stream" "$TMP/watch-stream/err.mp4" 50000 5 bash -c 'printf partial; exit 23') || stream_err_rc=$?
+assert_eq "$stream_err_rc" "23" "run_bounded_stream_download must preserve writer exit code"
+[[ ! -e "$TMP/watch-stream/err.mp4" ]] || fail "run_bounded_stream_download must delete partial output on writer failure"
+
+stream_sete_rc=0
+bash -ec "source '$ROOT/bin/omasora-lib.sh'; run_bounded_stream_download '$TMP/watch-stream' '$TMP/watch-stream/sete.mp4' 16384 5 bash -c 'head -c 65536 /dev/zero'" || stream_sete_rc=$?
+assert_eq "$stream_sete_rc" "125" "run_bounded_stream_download must return 125 under set -e"
+[[ ! -e "$TMP/watch-stream/sete.mp4" ]] || fail "run_bounded_stream_download must delete overflow output even under set -e"
+
 # Verify free-space preflight fails closed with 127 when reserve exceeds available disk.
 mkdir -p "$TMP/watch-space"
 space_rc=0
@@ -255,6 +266,13 @@ ulimit_rc=0
 assert_eq "$ulimit_rc" "125" "ulimit -f fallback must return 125 when burst hits limit"
 ulimit_sz=$(stat -c%s "$TMP/watch-ulimit/u.bin" 2>/dev/null || echo 999999)
 (( ulimit_sz <= 16384 )) || fail "ulimit -f fallback exceeded byte limit (got $ulimit_sz bytes)"
+
+# Verify non-1024-aligned max_bytes without prlimit does not silently truncate valid streams.
+mkdir -p "$TMP/watch-unaligned"
+unaligned_rc=0
+(PATH="$TMP/no-prlimit-bin"; source "$ROOT/bin/omasora-lib.sh"; run_bounded_stream_download "$TMP/watch-unaligned" "$TMP/watch-unaligned/ok.mp4" 50000 5 bash -c 'head -c 49500 /dev/zero') || unaligned_rc=$?
+assert_eq "$unaligned_rc" "0" "valid 49500B stream under 50000B cap without prlimit must succeed"
+assert_eq "$(stat -c%s "$TMP/watch-unaligned/ok.mp4" 2>/dev/null || echo 0)" "49500" "unaligned ulimit -f fallback must not truncate valid stream"
 
 # Verify missing flock fails closed without deleting active temp dirs.
 mkdir -p "$TMP/no-flock-bin" "$OMASORA_VIDEOS_DIR/.omasora.noflock"
