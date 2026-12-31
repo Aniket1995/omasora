@@ -3,6 +3,7 @@
 
 MAX_DOWNLOAD_BYTES="${OMASORA_MAX_DOWNLOAD_BYTES:-524288000}"
 MAX_OUTPUT_BYTES="${OMASORA_MAX_OUTPUT_BYTES:-524288000}"
+MIN_FREE_BYTES="${OMASORA_MIN_FREE_BYTES:-104857600}"
 MAX_DURATION_SEC="${OMASORA_MAX_DURATION_SEC:-300}"
 MAX_THUMB_BYTES="${OMASORA_MAX_THUMB_BYTES:-2097152}"
 MAX_FRAME_BYTES="${OMASORA_MAX_FRAME_BYTES:-33554432}"
@@ -27,16 +28,29 @@ dir_size_bytes() {
   printf '%s\n' "$sz"
 }
 
+check_free_space() {
+  local dir="$1" required_bytes="$2"
+  local reserve="${MIN_FREE_BYTES:-0}"
+  [[ -d "$dir" && "$required_bytes" =~ ^[0-9]+$ && "$reserve" =~ ^[0-9]+$ ]] || return 1
+  local avail
+  avail=$(df -PB1 -- "$dir" 2>/dev/null | awk 'NR==2 {print $4}') || return 1
+  [[ "$avail" =~ ^[0-9]+$ ]] || return 1
+  (( avail >= required_bytes + reserve ))
+}
+
 # Run a download command inside its own process group with:
-# 1) kernel-enforced RLIMIT_FSIZE (prlimit --fsize, falling back to ulimit -f)
+# 1) free-space preflight check (max_bytes + MIN_FREE_BYTES reserve),
+# 2) kernel-enforced RLIMIT_FSIZE (prlimit --fsize, falling back to ulimit -f)
 #    to stop runaway single-file writes synchronously,
-# 2) a fail-closed total-directory byte ceiling polled every 0.1s (never treats
+# 3) a fail-closed total-directory byte ceiling polled every 0.02s (never treats
 #    du errors as 0), and
-# 3) immediate SIGKILL on breach, measurement failure, or timeout (no grace window).
+# 4) immediate SIGKILL on breach, measurement failure, or timeout (no grace window).
+# Exit codes: 124=timeout, 125=byte limit exceeded, 126=size check error, 127=low disk space.
 run_bounded_download() {
   local watch_dir="$1" max_bytes="$2" max_secs="$3"; shift 3
   [[ "$max_bytes" =~ ^[0-9]+$ && "$max_secs" =~ ^[0-9]+$ ]] || return 126
   (( max_bytes > 0 && max_secs > 0 )) || return 126
+  check_free_space "$watch_dir" "$max_bytes" || return 127
 
   local start_ts dl_pid
   start_ts=$(date +%s)
@@ -70,7 +84,7 @@ run_bounded_download() {
       kill -KILL -- "-$dl_pid" 2>/dev/null || kill -KILL "$dl_pid" 2>/dev/null || true
       break
     fi
-    sleep 0.1
+    sleep 0.02
   done
 
   local rc=0
@@ -92,6 +106,35 @@ run_bounded_download() {
   fi
   if (( final_sz >= max_bytes )); then
     return 125
+  fi
+  return "$rc"
+}
+
+# Stream stdout from a single-file download command directly into dest_file
+# through a synchronous byte-capping sink (head -c max_bytes+1), eliminating
+# multi-file staging on unclipped transfers while still watching watch_dir.
+run_bounded_stream_download() {
+  local watch_dir="$1" dest_file="$2" max_bytes="$3" max_secs="$4"; shift 4
+  [[ "$max_bytes" =~ ^[0-9]+$ && "$max_secs" =~ ^[0-9]+$ ]] || return 126
+  (( max_bytes > 0 && max_secs > 0 )) || return 126
+  check_free_space "$watch_dir" "$max_bytes" || return 127
+
+  local cap=$(( max_bytes + 1 ))
+  run_bounded_download "$watch_dir" "$cap" "$max_secs" bash -c '
+    dest="$1"; cap="$2"; shift 2
+    "$@" | head -c "$cap" > "$dest"
+    dl_rc="${PIPESTATUS[0]}"
+    exit "$dl_rc"
+  ' _ "$dest_file" "$cap" "$@"
+  local rc=$?
+  # Even if the writer exited 0 or SIGPIPE, reject and remove any oversized output.
+  if [[ -f "$dest_file" ]]; then
+    local out_sz
+    out_sz=$(stat -c%s "$dest_file" 2>/dev/null || echo 0)
+    if (( out_sz >= max_bytes )); then
+      rm -f -- "$dest_file"
+      return 125
+    fi
   fi
   return "$rc"
 }

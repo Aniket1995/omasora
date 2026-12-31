@@ -65,15 +65,23 @@ if [[ " $* " == *"longvid99"* ]]; then
   [[ " $* " == *"--downloader-args ffmpeg_o:-fs "* ]] || { echo "missing ffmpeg_o:-fs ceiling for clipped download" >&2; exit 1; }
 else
   [[ " $* " == *"--max-filesize"* ]] || { echo "missing --max-filesize bound" >&2; exit 1; }
+  [[ " $* " == *"--concurrent-fragments 1"* ]] || { echo "missing --concurrent-fragments 1" >&2; exit 1; }
 fi
 out=""
 for ((i=1; i<=$#; i++)); do
   if [[ "${!i}" == "-o" ]]; then j=$((i+1)); out="${!j}"; fi
 done
-echo "[download]  50.0% of 10.00MiB"
-echo "[download]  10.0% of 1.00MiB"
-echo "[download]  75.0% of 10.00MiB"
-printf 'rawdata' > "${out/%(ext)s/mp4}"
+if [[ "$out" == "-" ]]; then
+  echo "[download]  50.0% of 10.00MiB" >&2
+  echo "[download]  10.0% of 1.00MiB" >&2
+  echo "[download]  75.0% of 10.00MiB" >&2
+  printf 'rawdata'
+else
+  echo "[download]  50.0% of 10.00MiB"
+  echo "[download]  10.0% of 1.00MiB"
+  echo "[download]  75.0% of 10.00MiB"
+  printf 'rawdata' > "${out/%(ext)s/mp4}"
+fi
 EOF
 
 cat > "$TMP/bin/ffprobe" <<'EOF'
@@ -223,9 +231,22 @@ multi_rc=0
 (source "$ROOT/bin/omasora-lib.sh"; run_bounded_download "$TMP/watch-multi" 16384 5 bash -c 'head -c 10000 /dev/zero > "$1/a.bin"; head -c 10000 /dev/zero > "$1/b.bin"; sleep 5' _ "$TMP/watch-multi") || multi_rc=$?
 assert_eq "$multi_rc" "125" "run_bounded_download must abort when aggregate directory bytes reach limit"
 
+# Verify run_bounded_stream_download caps stdout to a single file and removes overflow.
+mkdir -p "$TMP/watch-stream"
+stream_rc=0
+(source "$ROOT/bin/omasora-lib.sh"; run_bounded_stream_download "$TMP/watch-stream" "$TMP/watch-stream/raw.mp4" 16384 5 bash -c 'head -c 65536 /dev/zero') || stream_rc=$?
+assert_eq "$stream_rc" "125" "run_bounded_stream_download must return 125 on oversized stdout"
+[[ ! -e "$TMP/watch-stream/raw.mp4" ]] || fail "run_bounded_stream_download must delete oversized raw.mp4"
+
+# Verify free-space preflight fails closed with 127 when reserve exceeds available disk.
+mkdir -p "$TMP/watch-space"
+space_rc=0
+(OMASORA_MIN_FREE_BYTES=9999999999999999 source "$ROOT/bin/omasora-lib.sh"; run_bounded_download "$TMP/watch-space" 16384 5 true) || space_rc=$?
+assert_eq "$space_rc" "127" "run_bounded_download must return 127 when free disk space is insufficient"
+
 # Verify ulimit -f fallback (when prlimit is absent) uses 1024-byte bash blocks.
 mkdir -p "$TMP/no-prlimit-bin" "$TMP/watch-ulimit"
-for cmd in bash setsid date sleep kill du stat head cat dirname mktemp rm awk; do
+for cmd in bash setsid date sleep kill du df stat head cat dirname mktemp rm awk; do
   p=$(command -v "$cmd" || true)
   [[ -n "$p" ]] && ln -sf "$p" "$TMP/no-prlimit-bin/$cmd"
 done

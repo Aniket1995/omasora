@@ -160,6 +160,20 @@ cmd_set() {
   fi
 
   local last_line="" last_pct=10 rc_dl=0
+  local -a dl_cmd
+  if (( will_clip )); then
+    dl_cmd=(run_bounded_download "$tmp_dir" "$MAX_DOWNLOAD_BYTES" "$DOWNLOAD_TIMEOUT_SEC"
+      "$YTDLP_CMD" --no-playlist --newline --concurrent-fragments 1 --socket-timeout 20
+      --paths "$tmp_dir"
+      -f "bv*[height<=2160]/b[height<=2160]/bv*/b" -S "res:2160,fps,vbr"
+      "${extra_ytdlp_args[@]}" -o "$tmp_dir/raw.%(ext)s" -- "$url")
+  else
+    dl_cmd=(run_bounded_stream_download "$tmp_dir" "$tmp_dir/raw.mp4" "$MAX_DOWNLOAD_BYTES" "$DOWNLOAD_TIMEOUT_SEC"
+      "$YTDLP_CMD" --no-playlist --newline --progress --concurrent-fragments 1 --socket-timeout 20
+      --paths "$tmp_dir"
+      -f "bv*[height<=2160]/b[height<=2160]/bv*/b" -S "res:2160,fps,vbr"
+      "${extra_ytdlp_args[@]}" -o - -- "$url")
+  fi
   while IFS= read -r line; do
     [[ -n "$line" ]] && last_line="$line"
     if [[ "$line" =~ \[download\][[:space:]]+([0-9]+)(\.[0-9]+)?% ]]; then
@@ -170,12 +184,7 @@ cmd_set() {
         echo "PROGRESS $pct downloading"
       fi
     fi
-  done < <(run_bounded_download "$tmp_dir" "$MAX_DOWNLOAD_BYTES" "$DOWNLOAD_TIMEOUT_SEC" \
-    "$YTDLP_CMD" --no-playlist --newline --socket-timeout 20 \
-    -f "bv*[height<=2160]/b[height<=2160]/bv*/b" \
-    -S "res:2160,fps,vbr" \
-    "${extra_ytdlp_args[@]}" \
-    -o "$tmp_dir/raw.%(ext)s" -- "$url" 2>&1 || { rc_dl=$?; printf 'YTDLP_EXIT_ERR:%d\n' "$rc_dl"; })
+  done < <("${dl_cmd[@]}" 2>&1 || { rc_dl=$?; printf 'YTDLP_EXIT_ERR:%d\n' "$rc_dl"; })
 
   if [[ "$last_line" == YTDLP_EXIT_ERR:* ]]; then
     local code="${last_line#YTDLP_EXIT_ERR:}"
@@ -185,6 +194,8 @@ cmd_set() {
       die "download aborted: exceeded ${MAX_DOWNLOAD_BYTES} byte limit"
     elif [[ "$code" == "126" ]]; then
       die "download aborted: failed to verify staging directory size"
+    elif [[ "$code" == "127" ]]; then
+      die "download aborted: insufficient free disk space"
     fi
     die "download failed (exceeded size limit or network error)"
   fi
